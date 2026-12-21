@@ -1,6 +1,6 @@
 name: bavard
 description: An Eloquent-inspired ORM for Flutter. Supports SQLite, PostgreSQL and PowerSync with fluent queries, relationships, runtime migrations, soft deletes, timestamps, casts and more.
-version: 0.1.0
+version: 0.1.1
 homepage: https://ildaviz.github.io/bavard/
 repository: https://github.com/ILDaviz/bavard
 topics:

@@ -16,7 +16,7 @@ A standard setup for a new project looks like this:
 
 ```yaml
 dependencies:
-  bavard: ^0.1.0
+  bavard: ^0.1.1
 
 dev_dependencies:
   build_runner: ^2.4.0      # Optional, only if using code generation
