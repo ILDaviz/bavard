@@ -59,12 +59,12 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
 
     final fillableItems = columnsData
         .where((c) => !c.isGuarded)
-        .map((c) => "'${c.dbName}'")
+        .map((c) => "'${escapeDartString(c.dbName)}'")
         .join(', ');
 
     final guardedItems = columnsData
         .where((c) => c.isGuarded)
-        .map((c) => "'${c.dbName}'")
+        .map((c) => "'${escapeDartString(c.dbName)}'")
         .join(', ');
 
     buffer.writeln('  /// FILLABLE');
@@ -81,7 +81,8 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
     buffer.writeln('  @override');
     buffer.writeln('  Map<String, dynamic> get casts => {');
     for (var col in columnsData) {
-      buffer.writeln("    '${col.dbName}': '${col.castType}',");
+      final escapedDbName = escapeDartString(col.dbName);
+      buffer.writeln("    '$escapedDbName': '${col.castType}',");
     }
     buffer.writeln('  };');
 
@@ -101,15 +102,28 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
       }
       if (hasSoftDeletes && col.columnType == 'DeletedAtColumn') continue;
 
+      final escapedDbName = escapeDartString(col.dbName);
       buffer.writeln();
       buffer.writeln(
         '  /// Accessor for [${col.propertyName}] (DB: ${col.dbName})',
       );
       buffer.writeln('  ${col.dartType} get ${col.propertyName} {');
-      buffer.writeln("    return getAttribute('${col.dbName}');");
+      if (col.isEnum) {
+        final bang = col.isNullable ? '' : '!';
+        buffer.writeln(
+          "    return getEnum<${col.enumTypeName}>('$escapedDbName', ${col.enumTypeName}.values)$bang;",
+        );
+      } else if (col.baseType == 'dynamic') {
+        buffer.writeln("    return getAttribute('$escapedDbName');");
+      } else {
+        final bang = col.isNullable ? '' : '!';
+        buffer.writeln(
+          "    return getAttribute<${col.baseType}>('$escapedDbName')$bang;",
+        );
+      }
       buffer.writeln('  }');
       buffer.writeln(
-        '  set ${col.propertyName}(${col.dartType} value) => setAttribute(\'${col.dbName}\', value);',
+        "  set ${col.propertyName}(${col.dartType} value) => setAttribute('$escapedDbName', value);",
       );
     }
 
@@ -183,7 +197,7 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
 
     for (final getter in element.getters) {
       final name = getter.name;
-      if (getter.isSynthetic ||
+      if (!getter.isOriginDeclaration ||
           getter.isStatic ||
           name == null ||
           name.startsWith('_')) {

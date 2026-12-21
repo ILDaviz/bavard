@@ -10,7 +10,8 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
   /// Example:
   /// ```dart
   /// await User().query()
-  ///   .select(['role', 'COUNT(*) as count'])
+  ///   .select(['role'])
+  ///   .selectRaw('COUNT(*) as count')
   ///   .groupBy(['role'])
   ///   .get();
   /// ```
@@ -36,7 +37,8 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
   /// Example:
   /// ```dart
   /// await Order().query()
-  ///   .select(['customer_id', 'SUM(total) as total_spent'])
+  ///   .select(['customer_id'])
+  ///   .selectRaw('SUM(total) as total_spent')
   ///   .groupBy(['customer_id'])
   ///   .having('SUM(total)', 1000, operator: '>')
   ///   .get();
@@ -47,6 +49,7 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
     String operator = '=',
     String boolean = 'AND',
   }) {
+    final targetBoolean = _normalizeBoolean(boolean);
     final op = _normalizeOperator(operator);
     if (!_allowedHavingOps.contains(op)) {
       throw InvalidQueryException('Invalid operator for having: $operator');
@@ -55,7 +58,7 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
     final targetColumn = _resolveColumnName(column);
     final sqlCol = _compileHavingColumn(targetColumn);
     _havingClauses.add({
-      'type': boolean,
+      'type': targetBoolean,
       'sql': '$sqlCol $op ${_grammar.parameter(value)}',
     });
     _havingBindings.add(value);
@@ -78,7 +81,8 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
   /// Example:
   /// ```dart
   /// await Product().query()
-  ///   .select(['category', 'AVG(price) as avg_price'])
+  ///   .select(['category'])
+  ///   .selectRaw('AVG(price) as avg_price')
   ///   .groupBy(['category'])
   ///   .havingRaw('AVG(price) > ? AND COUNT(*) >= ?', bindings: [50, 10])
   ///   .get();
@@ -88,7 +92,8 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
     List<dynamic> bindings = const [],
     String boolean = 'AND',
   }) {
-    _havingClauses.add({'type': boolean, 'sql': sql});
+    final targetBoolean = _normalizeBoolean(boolean);
+    _havingClauses.add({'type': targetBoolean, 'sql': sql});
     _havingBindings.addAll(bindings);
     return this as QueryBuilder<T>;
   }
@@ -100,19 +105,21 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
 
   /// Adds a HAVING clause that checks for NULL.
   QueryBuilder<T> havingNull(dynamic column, {String boolean = 'AND'}) {
+    final targetBoolean = _normalizeBoolean(boolean);
     final targetColumn = _resolveColumnName(column);
     final sqlCol = _compileHavingColumn(targetColumn);
 
-    _havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NULL'});
+    _havingClauses.add({'type': targetBoolean, 'sql': '$sqlCol IS NULL'});
     return this as QueryBuilder<T>;
   }
 
   /// Adds a HAVING clause that checks for NOT NULL.
   QueryBuilder<T> havingNotNull(dynamic column, {String boolean = 'AND'}) {
+    final targetBoolean = _normalizeBoolean(boolean);
     final targetColumn = _resolveColumnName(column);
     final sqlCol = _compileHavingColumn(targetColumn);
 
-    _havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NOT NULL'});
+    _havingClauses.add({'type': targetBoolean, 'sql': '$sqlCol IS NOT NULL'});
     return this as QueryBuilder<T>;
   }
 
@@ -125,10 +132,11 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
     dynamic max, {
     String boolean = 'AND',
   }) {
+    final targetBoolean = _normalizeBoolean(boolean);
     final targetColumn = _resolveColumnName(column);
     final sqlCol = _compileHavingColumn(targetColumn);
     _havingClauses.add({
-      'type': boolean,
+      'type': targetBoolean,
       'sql':
           '$sqlCol BETWEEN ${_grammar.parameter(min)} AND ${_grammar.parameter(max)}',
     });
@@ -137,8 +145,9 @@ mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
   }
 
   String _compileHavingColumn(String targetColumn) {
-    if (targetColumn.contains('(')) return targetColumn;
-    _assertIdentifier(targetColumn, dotted: true, what: 'having column');
-    return _grammar.wrap(targetColumn);
+    final trimmed = targetColumn.trim();
+    if (_allowedAggregateExpr.hasMatch(trimmed)) return trimmed;
+    _assertIdentifier(trimmed, dotted: true, what: 'having column');
+    return _grammar.wrap(trimmed);
   }
 }

@@ -21,6 +21,18 @@ mixin HasGuardsAttributes {
   /// Re-enables global protection.
   static void reguard() => _unguarded = false;
 
+  /// Runs [callback] with mass-assignment protection temporarily disabled,
+  /// restoring the previous state even if [callback] throws.
+  static T unguarded<T>(T Function() callback) {
+    final previous = _unguarded;
+    _unguarded = true;
+    try {
+      return callback();
+    } finally {
+      _unguarded = previous;
+    }
+  }
+
   /// Safely hydrates the model from [attributes], filtering out forbidden keys.
   ///
   /// Relies on dynamic dispatch to invoke `setAttribute` (typically provided by `HasCasts`).

@@ -146,7 +146,7 @@ await schema.table('users', (Blueprint table) {
 });
 ```
 
-> **Note:** When using SQLite, some operations (like dropping foreign keys or modifying columns) might be limited or require a table rebuild. Bavard handles basic operations seamlessly, but complex modifications on SQLite should be tested carefully.
+> **Note:** On SQLite, `dropColumn`, `.change()`, and `dropForeign` are not natively supported by `ALTER TABLE` inside `schema.table(...)` (they throw `UnimplementedError`; use `SQLiteGrammar.compileTableRebuild` when a table rebuild is needed). Adding columns, renaming columns, adding indexes/unique indexes, and dropping indexes are supported directly on both SQLite and PostgreSQL.
 
 ### Dropping Tables
 

@@ -187,10 +187,10 @@ void main() {
     }, readerWriter: readerWriter);
   }
 
-  /// Reads the hidden shared-part output written by the builder.
+  /// Reads the generated shared-part output written by the builder.
   Future<String> readOutput(TestBuilderResult result) async {
     final readerWriter = result.readerWriter as dynamic;
-    return await readerWriter.readAsString(outputAsset, hidden: true);
+    return await readerWriter.readAsString(outputAsset, inArtifactTree: true);
   }
 
   group('FillableGenerator relation discovery', () {
@@ -273,6 +273,54 @@ void main() {
         result.errors.join('\n'),
         contains('@fillable works only on classes.'),
       );
+    });
+
+    test('supports EnumColumn and respects explicit standard column flags', () async {
+      const source = '''
+import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
+
+part 'source.fillable.g.dart';
+
+enum UserRole { admin, editor }
+
+@fillable
+class Account extends Model with \$AccountFillable {
+  static const schema = (
+    id: IdColumn('uuid', false, false),
+    role: EnumColumn<UserRole>('role'),
+    backupRole: EnumColumn<UserRole>('backup_role', isNullable: true),
+  );
+
+  Account([super.attributes]);
+
+  @override
+  String get table => 'accounts';
+
+  @override
+  Account fromMap(Map<String, dynamic> map) => Account(map);
+}
+''';
+
+      final result = await build(source);
+      expect(result.succeeded, isTrue);
+
+      final output = await readOutput(result);
+      expect(
+        output,
+        contains(
+          "UserRole get role {\n    return getEnum<UserRole>('role', UserRole.values)!;\n  }",
+        ),
+      );
+      expect(
+        output,
+        contains(
+          "UserRole? get backupRole {\n    return getEnum<UserRole>('backup_role', UserRole.values);\n  }",
+        ),
+      );
+      // Explicit isGuarded: false on IdColumn('uuid', false, false) is respected.
+      expect(output, contains("'uuid'"));
+      expect(output, contains("List<String> get fillable => const ['uuid',"));
     });
   });
 }

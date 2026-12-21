@@ -14,14 +14,21 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
     return !await exists();
   }
 
+  String _resolveAggregateColumn(dynamic column, {bool allowWildcard = false}) {
+    if (allowWildcard && column == '*') return '*';
+    final resolved = _resolveColumnName(column);
+    _assertIdentifier(resolved, dotted: true, what: 'aggregate column');
+    return _grammar.wrap(resolved);
+  }
+
   Future<int?> count([dynamic column = '*']) async {
-    final targetColumn = column == '*'
-        ? '*'
-        : _grammar.wrap(_resolveColumnName(column));
+    final targetColumn = _resolveAggregateColumn(column, allowWildcard: true);
+    _applyScopes();
 
     if (_groupByColumns.isNotEmpty ||
         _havingClauses.isNotEmpty ||
-        _unionQueries.isNotEmpty) {
+        _unionQueries.isNotEmpty ||
+        (_isDistinct && targetColumn == '*')) {
       final dbManager = DatabaseManager();
       final subQuery = _compileSql();
       final bindings = _grammar.prepareBindings(_getAllBindings());
@@ -33,14 +40,25 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
 
         final value = row['aggregate'];
         return (value is num) ? value.toInt() : value as int;
-      } catch (e) {
+      } catch (e, s) {
         throw QueryException(
           sql: wrapperSql,
           bindings: bindings,
           message:
               'Failed to execute count with group by or unions: ${e.toString()}',
           originalError: e,
+          stackTrace: s,
         );
+      }
+    }
+
+    if (_isDistinct) {
+      final originalDistinct = _isDistinct;
+      _isDistinct = false;
+      try {
+        return await _scalar<int>('COUNT(DISTINCT $targetColumn)');
+      } finally {
+        _isDistinct = originalDistinct;
       }
     }
 
@@ -49,13 +67,13 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
 
   Future<num> sum(dynamic column) async {
     _guardAgainstGrouping('sum');
-    final targetColumn = _grammar.wrap(_resolveColumnName(column));
+    final targetColumn = _resolveAggregateColumn(column);
     return await _scalar<num>('SUM($targetColumn)') ?? 0;
   }
 
   Future<double?> avg(dynamic column) async {
     _guardAgainstGrouping('avg');
-    final targetColumn = _grammar.wrap(_resolveColumnName(column));
+    final targetColumn = _resolveAggregateColumn(column);
     final result = await _scalar('AVG($targetColumn)');
     if (result == null) return null;
     if (result is num) return result.toDouble();
@@ -65,18 +83,19 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
 
   Future<dynamic> max(dynamic column) async {
     _guardAgainstGrouping('max');
-    final targetColumn = _grammar.wrap(_resolveColumnName(column));
+    final targetColumn = _resolveAggregateColumn(column);
     return await _scalar('MAX($targetColumn)');
   }
 
   Future<dynamic> min(dynamic column) async {
     _guardAgainstGrouping('min');
-    final targetColumn = _grammar.wrap(_resolveColumnName(column));
+    final targetColumn = _resolveAggregateColumn(column);
     return await _scalar('MIN($targetColumn)');
   }
 
   void _guardAgainstGrouping(String method) {
     if (_groupByColumns.isNotEmpty || _havingClauses.isNotEmpty) {
+      _applyScopes();
       throw QueryException(
         sql: _compileSql(),
         bindings: [],
@@ -109,13 +128,14 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
         if (R == int && value is num) return value.toInt() as R;
         if (R == double && value is num) return value.toDouble() as R;
         return value as R;
-      } catch (e) {
+      } catch (e, s) {
         throw QueryException(
           sql: wrapperSql,
           bindings: bindings,
           message:
               'Failed to execute scalar query with unions: ${e.toString()}',
           originalError: e,
+          stackTrace: s,
         );
       }
     }
@@ -145,12 +165,13 @@ mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
       }
 
       return value as R;
-    } catch (e) {
+    } catch (e, s) {
       throw QueryException(
         sql: sql,
         bindings: allBindings,
         message: 'Failed to execute aggregate query: ${e.toString()}',
         originalError: e,
+        stackTrace: s,
       );
     }
   }

@@ -4,7 +4,6 @@ import 'dart:convert';
 import 'dart:typed_data';
 import 'package:postgres/postgres.dart';
 import 'package:bavard/bavard.dart';
-import 'package:bavard/src/grammars/postgres_grammar.dart';
 import 'package:shared_test_suite/tests.dart';
 
 // ==========================================

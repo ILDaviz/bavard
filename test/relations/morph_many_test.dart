@@ -46,7 +46,7 @@ void main() {
         expect(dbSpy.lastSql, contains('AND "comments"."commentable_id" = ?'));
 
         expect(dbSpy.lastArgs, contains('posts'));
-        expect(dbSpy.lastArgs, contains('1'));
+        expect(dbSpy.lastArgs, contains(1));
       },
     );
 

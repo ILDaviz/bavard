@@ -52,7 +52,7 @@ abstract class Pivot {
   /// Strongly-typed setter for pivot attributes.
   ///
   /// Example: `pivot.set(UserRole.createdAtCol, DateTime.now())`
-  void set<T>(Column<T> column, T value) {
+  void set<T>(Column<T> column, T? value) {
     if (column.name == null) return;
     attributes[column.name!] = value;
   }

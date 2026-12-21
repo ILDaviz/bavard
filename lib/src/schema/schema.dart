@@ -78,17 +78,23 @@ class Schema {
       commands.addAll(grammar.compileRenameColumn(blueprint));
     }
 
-    // Add Indexes
+    // Add Indexes & Unique Constraints
+    if (blueprint.commands.where((c) => c.type == 'unique').isNotEmpty) {
+      commands.addAll(grammar.compileAddUnique(blueprint));
+    }
+
     if (blueprint.commands
         .where(
           (c) =>
-              c.type == 'index' ||
-              c.type == 'unique' ||
-              c.type == 'fulltext' ||
-              c.type == 'spatial',
+              c.type == 'index' || c.type == 'fulltext' || c.type == 'spatial',
         )
         .isNotEmpty) {
       commands.addAll(grammar.compileIndexes(blueprint));
+    }
+
+    // Add Foreign Keys
+    if (blueprint.commands.where((c) => c.type == 'foreign').isNotEmpty) {
+      commands.addAll(grammar.compileAddForeign(blueprint));
     }
 
     for (final sql in commands) {

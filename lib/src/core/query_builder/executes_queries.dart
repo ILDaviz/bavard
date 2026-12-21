@@ -5,7 +5,7 @@ part of '../query_builder.dart';
 mixin _ExecutesQueries<T extends Model> on _QueryBuilderBase<T> {
   Future<T?> find(dynamic id) {
     final clone = cast<T>(creator, instanceFactory: _instanceFactory);
-    return clone.where('id', id).first();
+    return clone.where(_modelInstance.primaryKey, id).first();
   }
 
   /// Finds a model by ID or throws [ModelNotFoundException].
@@ -44,12 +44,13 @@ mixin _ExecutesQueries<T extends Model> on _QueryBuilderBase<T> {
       final resultRows = await dbManager.getAll(sql, allBindings);
       final models = await _hydrate(resultRows);
       return models;
-    } catch (e) {
+    } catch (e, s) {
       throw QueryException(
         sql: sql,
         bindings: allBindings,
         message: 'Failed to execute query: ${e.toString()}',
         originalError: e,
+        stackTrace: s,
       );
     }
   }
@@ -106,7 +107,7 @@ mixin _ExecutesQueries<T extends Model> on _QueryBuilderBase<T> {
   ///
   /// WARNING: Bypasses the Model lifecycle (no events, automatic timestamps, or casts).
   /// Returns true if the operation was successful.
-  Future<bool> insertAll(List<Map<String, dynamic>> values) async {
+  Future<bool> insertAll(List<Map<dynamic, dynamic>> values) async {
     if (values.isEmpty) return true;
 
     final resolvedValues = values.map((map) {
@@ -118,9 +119,16 @@ mixin _ExecutesQueries<T extends Model> on _QueryBuilderBase<T> {
     }).toList();
 
     final sortedKeys = resolvedValues.first.keys.toList()..sort();
+    final expectedKeySet = sortedKeys.toSet();
 
     final bindings = <dynamic>[];
     for (final map in resolvedValues) {
+      if (map.length != expectedKeySet.length ||
+          !map.keys.every(expectedKeySet.contains)) {
+        throw const InvalidQueryException(
+          'All rows passed to insertAll() must contain the same columns.',
+        );
+      }
       for (final key in sortedKeys) {
         bindings.add(map[key]);
       }

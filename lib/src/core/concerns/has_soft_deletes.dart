@@ -8,8 +8,8 @@ import '../query_builder.dart';
 mixin HasSoftDeletes on Model {
   bool get trashed => attributes['deleted_at'] != null;
 
-  DateTime? get deletedAt => attributes['deleted_at'];
-  set deletedAt(DateTime? value) => attributes['deleted_at'] = value;
+  DateTime? get deletedAt => getAttribute<DateTime>('deleted_at');
+  set deletedAt(DateTime? value) => setAttribute('deleted_at', value);
 
   @override
   void registerGlobalScopes(QueryBuilder<Model> builder) {
@@ -47,9 +47,34 @@ mixin HasSoftDeletes on Model {
   }
 
   /// Reverses a soft-delete by resetting `deleted_at` to null.
+  ///
+  /// Bypasses the `soft_delete` global scope so the trashed row can actually
+  /// be matched and updated in the database.
   Future<void> restore() async {
+    if (id == null) return;
     setAttribute('deleted_at', null);
-    await save();
+
+    if (!await onSaving()) return;
+
+    final dataToSave = dehydrateAttributes();
+    final dirtyAttributes = <String, dynamic>{};
+    dataToSave.forEach((key, value) {
+      if (key != primaryKey && value != original[key]) {
+        dirtyAttributes[key] = value;
+      }
+    });
+
+    if (dirtyAttributes.isEmpty) {
+      return;
+    }
+
+    await newQuery()
+        .withoutGlobalScope('soft_delete')
+        .where(primaryKey, id)
+        .update(dirtyAttributes);
+
+    await refresh();
+    await onSaved();
   }
 
   /// Permanently removes the record from the database (SQL DELETE).

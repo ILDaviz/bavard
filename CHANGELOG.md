@@ -39,6 +39,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and helpers out of the public API. No public API changes.
 - Minimal standalone `example/main.dart` included in the published package
   (Docker/integration suites remain excluded via `.pubignore`).
+- `HasGuardsAttributes.unguarded(...)` scoped helper that always restores the
+  previous guard state even when an exception is thrown.
+- `BelongsToMany.orWherePivotNull()` and `orWherePivotNotNull()`, plus
+  `Migrator(..., logger: ...)` custom logger support and `EnumColumn<T>`
+  support in the `@fillable` code generator.
+- Multi-column `orderBy()` chaining and multi-column lexicographic keyset
+  pagination (plus `limit()` support) in `cursor()`.
 
 ### Changed
 
@@ -59,6 +66,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - QueryBuilder validation error messages are now in English (previously Italian).
 - Aggregate helpers (`count`, `sum`, `avg`, `min`, `max`) use a dedicated generic
   parameter for the scalar result instead of shadowing the builder's model type.
+- Updated codegen dependency constraints to support `analyzer >=13.0.0 <15.0.0`,
+  `build >=4.0.3 <6.0.0`, and `source_gen ^4.3.0`.
+- `DatabaseManager` now scopes active transactions via Dart `Zone`s to isolate
+  concurrent async operations and defers `watch()` table-change notifications
+  until the outermost transaction commits.
+- `BoolColumn.isTrue()` / `isFalse()` now emit native `bool` values so
+  `SQLiteGrammar` prepares `1`/`0` while `PostgresGrammar` keeps `BOOLEAN`
+  values; `HasCasts.dehydrateAttributes()` encodes JSON collections via
+  `jsonEncode`.
+- `QueryBuilder.insertAll()` now accepts `Column` keys (consistent with
+  `insert`/`update`) and validates that all rows share the same column set.
 
 ### Fixed
 
@@ -80,10 +98,46 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Fixed CI `coverage:format_coverage` flag (`--lcov-out` -> `--lcov --in=coverage --out=coverage/lcov.info --check-ignore`).
 - Excluded `coverage/` from `.pubignore` so test coverage artifacts are not
   published to pub.dev.
-- Hardened SQL identifier and DDL literal handling: `update()` and non-function
-  `having*()` column names are validated with identifier checks, `wrap()`
-  escapes embedded double quotes, `Schema.dropIfExists` quotes the table name,
-  and `enumCol` / SQLite `defaultTo` / `JsonPathColumn` escape single quotes.
+- Hardened SQL identifier and DDL literal handling: `update()`, `select()`,
+  aggregates, `boolean` combinators (`AND`/`OR`), foreign key actions
+  (`ON DELETE`/`ON UPDATE`), and `having*()` aggregate/column expressions are
+  strictly validated; `wrap()` escapes embedded double quotes;
+  `Schema.dropIfExists` quotes the table name; and `enumCol`, `to_tsvector`
+  language, `defaultTo` (both SQLite and PostgreSQL), and `JsonPathColumn`
+  escape single quotes.
+- Fixed `BelongsToMany.match` double-wrapping pivot select columns when
+  `.withPivot()` or `.using()` was configured, and routed eager pivot queries
+  through `DatabaseManager` so they participate in active transactions and
+  honor `wherePivot*` constraints.
+- Fixed `PostgresGrammar` emitting `DEFAULT ?` in `CREATE TABLE` and
+  `ALTER TABLE ... SET DEFAULT` DDL statements instead of formatted SQL
+  literals.
+- Fixed `HasSoftDeletes.restore()` being blocked by the `soft_delete` global
+  scope during update, and fixed `HasSoftDeletes.deletedAt` throwing a
+  `TypeError` when `deleted_at` is stored as an ISO-8601 string.
+- Fixed `QueryBuilder.find()` (and `Model.save()`/`refresh()`) hardcoding `'id'`
+  instead of using `Model.primaryKey`.
+- Fixed `JsonPathColumn` being rejected by identifier validation in
+  `QueryBuilder.where()` and corrected `ArrayColumn.index()` JSONPath syntax
+  (`$[n]` instead of `$.[n]`).
+- Fixed `QueryBuilder.count()` skipping global scopes on grouped/unioned
+  queries, `cast()` re-applying already-applied global scopes and aliasing
+  `_selectColumns`, `whereExists()` dropping `HAVING`/`UNION` subquery
+  bindings, `whereColumn()` skipping column resolution, and
+  `printQueryAndBindings()` skipping global scopes.
+- Fixed `HasManyThrough` losing polymorphic `hasManyThroughPolymorphic` filters
+  during eager loading and hardcoding `'id'` instead of the intermediate model's
+  `primaryKey`; fixed `MorphMany` stringifying `parent.id` and `MorphToMany`
+  hardcoding `'id'` / bypassing transactions.
+- Fixed `Model` dirty checking for `Map`/`List`/`Uint8List` attributes using
+  structural deep equality, null-safe `AttributeCast` invocation,
+  `Schema.table()` support for `unique()`, `foreign()`, and PostgreSQL
+  `dropUnique`/`dropPrimary`, `Migrator.runUp()` crashing on unmodifiable lists,
+  `BavardException.toString()` legacy prefix, and `QueryException` preserving
+  `stackTrace`.
+- Fixed `example/shared_test_suite` exiting with code `0` on integration test
+  failures, and aligned VitePress documentation, CI workflows, and examples
+  with the v0.1.0 API.
 
 ## [0.0.28] - 2026-02-12
 

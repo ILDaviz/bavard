@@ -189,9 +189,7 @@ class Blueprint {
   // --- ID & Increments ---
 
   /// Adds an auto-incrementing ID column (big integer).
-  void id() {
-    bigIncrements('id');
-  }
+  ColumnDefinition id() => bigIncrements('id');
 
   /// Adds an auto-incrementing integer column as primary key.
   ColumnDefinition increments(String name) {

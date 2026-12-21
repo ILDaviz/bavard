@@ -200,11 +200,12 @@ class User extends Model {
 For full type safety and better IDE support, use the `@fillable` annotation and `build_runner`.
 
 1. **Annotate the class** and add the **mixin**.
-2. **Define the schema** in `static const schemaTypes`.
+2. **Define the schema** in `static const schema`.
 3. **Add the part directive**.
 
 ```dart
 import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
 
 part 'user.g.dart'; // Name of the generated file
 

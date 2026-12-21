@@ -35,13 +35,11 @@ abstract class _QueryBuilderBase<T extends Model> {
   bool _ignoreGlobalScopes = false;
   bool _scopesApplied = false;
   int? _queryOffset;
-  String? _orderBySql;
+  final List<String> _orderByClauses = [];
 
-  /// Resolved column behind [_orderBySql] and its direction, tracked separately
-  /// so `cursor()` can build keyset pagination predicates on a
-  /// stable sort key.
-  String? _orderByColumn;
-  String _orderByDirection = 'ASC';
+  /// Resolved sort specifications behind [_orderByClauses], tracked separately
+  /// so `cursor()` can build keyset pagination predicates on stable sort keys.
+  final List<({String column, String direction})> _orderBySpecs = [];
   int? _queryLimit;
 
   /// Validates [table] immediately to prevent identifier injection attacks.
@@ -62,7 +60,8 @@ abstract class _QueryBuilderBase<T extends Model> {
   List<Map<String, dynamic>> get havings => _havingClauses;
   List<Map<String, dynamic>> get unions => _unionQueries;
   bool get distinctValue => _isDistinct;
-  String? get orders => _orderBySql;
+  String? get orders =>
+      _orderByClauses.isEmpty ? null : _orderByClauses.join(', ');
   int? get limitValue => _queryLimit;
   int? get offsetValue => _queryOffset;
 
@@ -172,7 +171,7 @@ abstract class _QueryBuilderBase<T extends Model> {
       instanceFactory: instanceFactory,
     );
 
-    qb._selectColumns = _selectColumns;
+    qb._selectColumns = List<dynamic>.from(_selectColumns);
     qb._whereClauses.addAll(_whereClauses);
     qb._whereBindings.addAll(_whereBindings);
     qb._joinClauses.addAll(_joinClauses);
@@ -183,9 +182,9 @@ abstract class _QueryBuilderBase<T extends Model> {
     qb._unionQueries.addAll(_unionQueries);
     qb._globalScopes.addAll(_globalScopes);
     qb._ignoreGlobalScopes = _ignoreGlobalScopes;
-    qb._orderBySql = _orderBySql;
-    qb._orderByColumn = _orderByColumn;
-    qb._orderByDirection = _orderByDirection;
+    qb._scopesApplied = _scopesApplied;
+    qb._orderByClauses.addAll(_orderByClauses);
+    qb._orderBySpecs.addAll(_orderBySpecs);
     qb._queryLimit = _queryLimit;
     qb._queryOffset = _queryOffset;
     qb._isDistinct = _isDistinct;

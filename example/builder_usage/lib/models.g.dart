@@ -26,21 +26,21 @@ mixin $ProductFillable on Model {
 
   /// Accessor for [name] (DB: name)
   String get name {
-    return getAttribute('name');
+    return getAttribute<String>('name')!;
   }
 
   set name(String value) => setAttribute('name', value);
 
   /// Accessor for [price] (DB: price)
   double get price {
-    return getAttribute('price');
+    return getAttribute<double>('price')!;
   }
 
   set price(double value) => setAttribute('price', value);
 
   /// Accessor for [stock] (DB: stock)
   int get stock {
-    return getAttribute('stock');
+    return getAttribute<int>('stock')!;
   }
 
   set stock(int value) => setAttribute('stock', value);
@@ -79,7 +79,7 @@ mixin $OrderFillable on Model {
 
   /// Accessor for [total] (DB: total)
   double get total {
-    return getAttribute('total');
+    return getAttribute<double>('total')!;
   }
 
   set total(double value) => setAttribute('total', value);

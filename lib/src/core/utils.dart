@@ -41,16 +41,17 @@ class Utils {
 
     // 3. Rules
 
-    // -ves (lives -> life, wolves -> wolf)
-    if (word.endsWith('ves')) {
-      // knives -> knife, leaves -> leaf.
+    // -ves (lives -> life, knives -> knife, wolves -> wolf, leaves -> leaf)
+    if (lower.endsWith('ves') && word.length > 3) {
+      const feWords = {'knives', 'lives', 'wives'};
+      if (feWords.contains(lower)) {
+        return '${word.substring(0, word.length - 3)}fe';
+      }
+      return '${word.substring(0, word.length - 3)}f';
     }
 
     // -ies (categories -> category)
-    if (word.endsWith('ies')) {
-      if (word.endsWith('eies') || word.endsWith('aies')) {
-        return '${word.substring(0, word.length - 3)}y';
-      }
+    if (word.endsWith('ies') && word.length > 3) {
       return '${word.substring(0, word.length - 3)}y';
     }
 

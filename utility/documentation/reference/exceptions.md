@@ -9,9 +9,9 @@ Bavard throws specific exceptions that you can catch to handle errors gracefully
 | `ModelNotFoundException` | Thrown by `findOrFail()` or `firstOrFail()` when no record exists. |
 | `QueryException` | Thrown when a database query fails (syntax error, constraint violation). |
 | `TransactionException` | Thrown when a transaction fails or is rolled back. |
-| `InvalidQueryException` | Thrown when query construction is invalid (e.g., bad operator). |
-| `MassAssignmentException` | Thrown when trying to mass-assign a guarded attribute (if configured). |
-| `RelationNotFoundException` | Thrown when accessing an undefined relationship. |
+| `InvalidQueryException` | Thrown when query construction is invalid (e.g., bad operator or identifier). |
+| `MassAssignmentException` | Available exception type for strict mass-assignment handling (by default `fill()` silently skips guarded attributes). |
+| `RelationNotFoundException` | Available exception type for strict relation lookup handling (by default `getRelation()` returns `null`). |
 | `DatabaseNotInitializedException` | Thrown if `DatabaseManager` is used before setup. |
 
 ## Debugging with Stack Traces

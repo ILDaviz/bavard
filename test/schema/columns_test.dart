@@ -102,14 +102,14 @@ void main() {
       final condition = col.isTrue();
       expect(condition.column, 'is_active');
       expect(condition.operator, '=');
-      expect(condition.value, 1);
+      expect(condition.value, isTrue);
     });
 
     test('isFalse', () {
       final condition = col.isFalse();
       expect(condition.column, 'is_active');
       expect(condition.operator, '=');
-      expect(condition.value, 0);
+      expect(condition.value, isFalse);
     });
   });
 

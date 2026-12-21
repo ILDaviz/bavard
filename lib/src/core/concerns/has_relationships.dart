@@ -149,16 +149,15 @@ mixin HasRelationships {
     String? firstKey,
     String? secondKey,
   }) {
-    final relation = hasManyThrough(
+    return HasManyThrough<R, I>(
+      _asModel,
       relatedCreator,
       intermediateCreator,
-      firstKey: firstKey,
-      secondKey: secondKey ?? '${name}_id',
+      firstKey,
+      secondKey ?? '${name}_id',
+      morphTypeColumn: '${name}_type',
+      morphTypeValue: type,
     );
-
-    relation.where('${name}_type', type);
-
-    return relation;
   }
 
   // --- Polymorphic Relationships ---

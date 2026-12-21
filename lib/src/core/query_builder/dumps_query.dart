@@ -4,27 +4,37 @@ part of '../query_builder.dart';
 mixin _DumpsRawSql<T extends Model> on _QueryBuilderBase<T> {
   String toRawSql() {
     _applyScopes();
-    String sql = _compileSql();
+    final sql = _compileSql();
     final allBindings = _grammar.prepareBindings(_getAllBindings());
 
     int index = 0;
-    StringBuffer result = StringBuffer();
+    final result = StringBuffer();
     bool inString = false;
     String? quoteChar;
 
     for (int i = 0; i < sql.length; i++) {
-      String char = sql[i];
+      final char = sql[i];
 
-      // Handle string literals to avoid replacing '?' inside them
-      if ((char == "'" || char == '"') && (i == 0 || sql[i - 1] != '\\')) {
+      // Handle SQL string/identifier literals (`''` / `""` doubled quotes)
+      // to avoid replacing '?' inside them.
+      if (char == "'" || char == '"') {
         if (!inString) {
           inString = true;
           quoteChar = char;
+          result.write(char);
         } else if (char == quoteChar) {
-          inString = false;
-          quoteChar = null;
+          if (i + 1 < sql.length && sql[i + 1] == quoteChar) {
+            // Escaped doubled quote inside literal
+            result.write(char);
+            result.write(sql[++i]);
+          } else {
+            inString = false;
+            quoteChar = null;
+            result.write(char);
+          }
+        } else {
+          result.write(char);
         }
-        result.write(char);
       } else if (char == '?' && !inString) {
         if (index < allBindings.length) {
           result.write(_formatValueForDebug(allBindings[index++]));
@@ -52,6 +62,7 @@ mixin _DumpsRawSql<T extends Model> on _QueryBuilderBase<T> {
   }
 
   QueryBuilder<T> printQueryAndBindings() {
+    _applyScopes();
     print('\x1B[34m[QUERY]\x1B[0m ${_compileSql()}');
     print('\x1B[33m[BINDINGS]\x1B[0m ${_getAllBindings()}');
     return this as QueryBuilder<T>;

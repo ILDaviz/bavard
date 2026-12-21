@@ -52,9 +52,12 @@ This will execute:
 
 Once loaded, you can access the relationships without awaiting a new query.
 
-### Defining `getRelation` (Mandatory)
+### Defining `getRelation`
 
-To enable eager loading, your model **must** implement the `getRelation` method. This method maps the string names provided to `withRelations` to the actual relationship definitions.
+To enable eager loading, Bavard maps the string names provided to `withRelations` to your relationship definitions via `getRelation`:
+
+- **With `@fillable` code generation**: `getRelation` is **generated automatically** for every public method or getter returning a `Relation` subtype — no manual override needed.
+- **Without code generation (runtime-first)**: override `getRelation` manually on your model:
 
 ```dart
 class User extends Model {

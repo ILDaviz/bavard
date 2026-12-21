@@ -16,6 +16,7 @@ class BelongsToMany<R extends Model> extends Relation<R> {
 
   Pivot Function(Map<String, dynamic>)? _pivotCreator;
   List<SchemaColumn> _pivotColumns = [];
+  final List<void Function(QueryBuilder)> _pivotEagerConstraints = [];
 
   BelongsToMany(
     super.parent,
@@ -36,7 +37,7 @@ class BelongsToMany<R extends Model> extends Relation<R> {
     List<SchemaColumn> columns,
   ) {
     _pivotCreator = factory;
-    _pivotColumns = columns;
+    _pivotColumns = List<SchemaColumn>.of(columns);
     return this;
   }
 
@@ -159,6 +160,9 @@ class BelongsToMany<R extends Model> extends Relation<R> {
     String boolean = 'AND',
   ]) {
     final colName = _resolvePivotColumnName(column);
+    _pivotEagerConstraints.add(
+      (q) => q.where('$pivotTable.$colName', value, operator, boolean),
+    );
     return where('$pivotTable.$colName', value, operator, boolean)
         as BelongsToMany<R>;
   }
@@ -177,6 +181,9 @@ class BelongsToMany<R extends Model> extends Relation<R> {
     String boolean = 'AND',
   }) {
     final colName = _resolvePivotColumnName(column);
+    _pivotEagerConstraints.add(
+      (q) => q.whereIn('$pivotTable.$colName', values, boolean: boolean),
+    );
     return whereIn('$pivotTable.$colName', values, boolean: boolean)
         as BelongsToMany<R>;
   }
@@ -191,6 +198,9 @@ class BelongsToMany<R extends Model> extends Relation<R> {
     String boolean = 'AND',
   }) {
     final colName = _resolvePivotColumnName(column);
+    _pivotEagerConstraints.add(
+      (q) => q.where('$pivotTable.$colName', values, 'NOT IN', boolean),
+    );
     return where('$pivotTable.$colName', values, 'NOT IN', boolean)
         as BelongsToMany<R>;
   }
@@ -201,26 +211,42 @@ class BelongsToMany<R extends Model> extends Relation<R> {
 
   BelongsToMany<R> wherePivotNull(dynamic column, {String boolean = 'AND'}) {
     final colName = _resolvePivotColumnName(column);
+    _pivotEagerConstraints.add(
+      (q) => q.whereNull('$pivotTable.$colName', boolean: boolean),
+    );
     return whereNull('$pivotTable.$colName', boolean: boolean)
         as BelongsToMany<R>;
   }
 
+  BelongsToMany<R> orWherePivotNull(dynamic column) {
+    return wherePivotNull(column, boolean: 'OR');
+  }
+
   BelongsToMany<R> wherePivotNotNull(dynamic column, {String boolean = 'AND'}) {
     final colName = _resolvePivotColumnName(column);
+    _pivotEagerConstraints.add(
+      (q) => q.whereNotNull('$pivotTable.$colName', boolean: boolean),
+    );
     return whereNotNull('$pivotTable.$colName', boolean: boolean)
         as BelongsToMany<R>;
+  }
+
+  BelongsToMany<R> orWherePivotNotNull(dynamic column) {
+    return wherePivotNotNull(column, boolean: 'OR');
   }
 
   BelongsToMany<R> wherePivotCondition(
     WhereCondition condition, {
     String boolean = 'AND',
   }) {
-    return where(
-          '$pivotTable.${condition.column}',
-          condition.value,
-          condition.operator,
-          boolean,
-        )
+    final colName = condition.column.isEmpty && condition.sourceColumn != null
+        ? _resolvePivotColumnName(condition.sourceColumn)
+        : condition.column;
+    final qualified = colName.contains('.') ? colName : '$pivotTable.$colName';
+    _pivotEagerConstraints.add(
+      (q) => q.where(qualified, condition.value, condition.operator, boolean),
+    );
+    return where(qualified, condition.value, condition.operator, boolean)
         as BelongsToMany<R>;
   }
 
@@ -283,14 +309,21 @@ class BelongsToMany<R extends Model> extends Relation<R> {
     ScopeCallback? scope,
     Map<String, ScopeCallback?> nested = const {},
   }) async {
-    final parentIds = getKeys(models, parent.primaryKey);
-    if (parentIds.isEmpty) return;
+    final parentIds = getKeys(
+      models,
+      parent.primaryKey,
+    ).where((id) => id != null).toList();
+    if (parentIds.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
 
-    final db = DatabaseManager().db;
-
-    final placeholders = List.filled(parentIds.length, '?').join(',');
-
-    String selectClause = '*';
+    final pivotQuery = QueryBuilder<_PivotHelperModel>(
+      pivotTable,
+      (map) => _PivotHelperModel(pivotTable, map),
+    );
 
     if (_pivotColumns.isNotEmpty) {
       final requiredKeys = {
@@ -298,22 +331,28 @@ class BelongsToMany<R extends Model> extends Relation<R> {
         relatedPivotKey,
         ..._pivotColumns.map((c) => c.name).whereType<String>(),
       };
-      final requiredKeyWithWrap = requiredKeys
-          .map((e) => db.grammar.wrap(e))
-          .toList();
-      selectClause = requiredKeyWithWrap.join(', ');
+      pivotQuery.select(requiredKeys.toList());
     }
 
-    final selectClauseWrap = db.grammar.wrap(selectClause);
-    final pivotTableWrap = db.grammar.wrap(pivotTable);
-    final foreignPivotKeyWrap = db.grammar.wrap(foreignPivotKey);
+    pivotQuery.whereIn(foreignPivotKey, parentIds);
 
-    final pivotSql =
-        'SELECT $selectClauseWrap FROM $pivotTableWrap WHERE $foreignPivotKeyWrap IN ($placeholders)';
+    if (_pivotEagerConstraints.isNotEmpty) {
+      pivotQuery.whereGroup((q) {
+        for (final constraint in _pivotEagerConstraints) {
+          constraint(q);
+        }
+      });
+    }
 
-    final pivotRows = await db.getAll(pivotSql, parentIds);
+    final pivotModels = await pivotQuery.get();
+    final pivotRows = pivotModels.map((m) => m.attributes).toList();
 
-    if (pivotRows.isEmpty) return;
+    if (pivotRows.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
 
     final relatedIds = pivotRows
         .map((r) => r[relatedPivotKey])

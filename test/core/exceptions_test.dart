@@ -137,7 +137,7 @@ void main() {
     });
 
     group('Exception Hierarchy', () {
-      test('all exceptions extend ActiveSyncException', () {
+      test('all exceptions extend BavardException', () {
         expect(
           const ModelNotFoundException(model: 'User'),
           isA<BavardException>(),

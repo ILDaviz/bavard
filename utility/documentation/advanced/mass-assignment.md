@@ -43,6 +43,11 @@ For internal use (e.g., seeding), you can bypass protection:
 // Per instance
 user.forceFill({'is_admin': true});
 
+// Scoped (recommended: always restores protection even on exception)
+HasGuardsAttributes.unguarded(() {
+  user.fill({'is_admin': true});
+});
+
 // Globally
 HasGuardsAttributes.unguard();
 // ... operations ...

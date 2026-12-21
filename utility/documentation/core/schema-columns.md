@@ -11,7 +11,7 @@ The following column types are available in `static const schema`:
 | `TextColumn` | `String` | `string` | Text strings |
 | `IntColumn` | `int` | `integer` | Integers |
 | `DoubleColumn` | `double` | `double` | Floating point numbers |
-| `BoolColumn` | `bool` | `boolean` | Stored as 1/0 |
+| `BoolColumn` | `bool` | `boolean` | Native `BOOLEAN` on Postgres, `1`/`0` on SQLite |
 | `DateTimeColumn` | `DateTime` | `datetime` | Stored as ISO-8601 string |
 | `JsonColumn` | `dynamic` | `json` | Arbitrary JSON data |
 | `ArrayColumn` | `List` | `array` | JSON Array |

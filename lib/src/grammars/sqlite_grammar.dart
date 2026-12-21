@@ -1,4 +1,5 @@
 import '../schema/blueprint.dart';
+import '../core/exceptions.dart';
 import '../core/grammar.dart';
 import '../core/query_builder.dart';
 
@@ -95,14 +96,45 @@ class SQLiteGrammar extends Grammar {
     return "'${value.toString().replaceAll("'", "''")}'";
   }
 
+  String _compileForeignKey(ForeignKeyDefinition fk) {
+    final onTable = fk.onTable;
+    final refCol = fk.referencesColumn;
+    if (onTable == null || refCol == null) {
+      throw InvalidQueryException(
+        'Foreign key on "${fk.column}" requires both .references() and .on().',
+      );
+    }
+
+    String sql =
+        'FOREIGN KEY (${wrap(fk.column)}) REFERENCES ${wrap(onTable)} (${wrap(refCol)})';
+    if (fk.onDeleteValue != null) {
+      sql += ' ON DELETE ${validateForeignKeyAction(fk.onDeleteValue!)}';
+    }
+    if (fk.onUpdateValue != null) {
+      sql += ' ON UPDATE ${validateForeignKeyAction(fk.onUpdateValue!)}';
+    }
+    return sql;
+  }
+
   List<String> _compileForeignKeys(Blueprint blueprint) {
-    return blueprint.commands.whereType<ForeignKeyDefinition>().map((fk) {
-      String sql =
-          'FOREIGN KEY (${wrap(fk.column)}) REFERENCES ${wrap(fk.onTable!)} (${wrap(fk.referencesColumn!)})';
-      if (fk.onDeleteValue != null) sql += ' ON DELETE ${fk.onDeleteValue}';
-      if (fk.onUpdateValue != null) sql += ' ON UPDATE ${fk.onUpdateValue}';
-      return sql;
-    }).toList();
+    return blueprint.commands
+        .whereType<ForeignKeyDefinition>()
+        .map(_compileForeignKey)
+        .toList();
+  }
+
+  @override
+  List<String> compileAddUnique(Blueprint blueprint) {
+    return blueprint.commands
+        .whereType<IndexDefinition>()
+        .where((command) => command.type == 'unique')
+        .map((command) {
+          final colStr = command.columns.join('_');
+          final name = command.name ?? '${blueprint.table}_${colStr}_unique';
+          final cols = command.columns.map(wrap).join(', ');
+          return 'CREATE UNIQUE INDEX ${wrap(name)} ON ${wrap(blueprint.table)} ($cols)';
+        })
+        .toList();
   }
 
   @override
@@ -198,15 +230,10 @@ class SQLiteGrammar extends Grammar {
         })
         .where((s) => s.isNotEmpty);
 
-    final foreignKeys = filteredCommands.whereType<ForeignKeyDefinition>().map((
-      fk,
-    ) {
-      String sql =
-          'FOREIGN KEY (${wrap(fk.column)}) REFERENCES ${wrap(fk.onTable!)} (${wrap(fk.referencesColumn!)})';
-      if (fk.onDeleteValue != null) sql += ' ON DELETE ${fk.onDeleteValue}';
-      if (fk.onUpdateValue != null) sql += ' ON UPDATE ${fk.onUpdateValue}';
-      return sql;
-    }).toList();
+    final foreignKeys = filteredCommands
+        .whereType<ForeignKeyDefinition>()
+        .map(_compileForeignKey)
+        .toList();
 
     final all = [...columns, ...constraints, ...foreignKeys].join(', ');
 

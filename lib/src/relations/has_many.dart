@@ -23,9 +23,10 @@ class HasMany<R extends Model> extends Relation<R> {
   }
 
   Future<R> create(Map<String, dynamic> values) async {
-    values[foreignKey] = parent.attributes[localKey];
+    final data = Map<String, dynamic>.from(values);
+    data[foreignKey] = parent.attributes[localKey];
 
-    final instance = creator(values);
+    final instance = creator(data);
     await instance.save();
     return instance;
   }

@@ -8,11 +8,9 @@ import 'exceptions.dart';
 /// the active adapter to be injected at runtime (Service Locator pattern).
 class DatabaseManager {
   static final DatabaseManager _instance = DatabaseManager._internal();
+  static const Object _activeTransactionZoneKey = #bavardActiveTransaction;
 
   DatabaseAdapter? _db;
-
-  /// Tracks the current transaction context for nested operations.
-  TransactionContext? _activeTransaction;
 
   /// Broadcasts table names whenever a table is modified (insert, update, delete).
   final _tableChangesController = StreamController<String>.broadcast();
@@ -42,11 +40,13 @@ class DatabaseManager {
     return _db!;
   }
 
-  /// Returns the active transaction context if within a transaction, null otherwise.
-  TransactionContext? get activeTransaction => _activeTransaction;
+  /// Returns the active transaction context for the current async [Zone],
+  /// or `null` when executing outside a transaction.
+  TransactionContext? get activeTransaction =>
+      Zone.current[_activeTransactionZoneKey] as TransactionContext?;
 
   /// Indicates whether code is currently executing within a transaction.
-  bool get inTransaction => _activeTransaction != null;
+  bool get inTransaction => activeTransaction != null;
 
   // ---------------------------------------------------------------------------
   // TRANSACTION API
@@ -55,7 +55,9 @@ class DatabaseManager {
   /// Executes [callback] within a database transaction.
   ///
   /// Automatically rolls back on exception and commits on success.
-  /// Supports nested transactions via the adapter's implementation.
+  /// Uses Dart [Zone]s so concurrent async operations outside this transaction
+  /// remain isolated, and buffers change notifications until the outermost
+  /// transaction commits.
   ///
   /// Throws [TransactionException] if the transaction fails.
   ///
@@ -81,25 +83,35 @@ class DatabaseManager {
       );
     }
 
+    final outerTransaction = activeTransaction;
+    final modifiedTables = <String>{};
+
     try {
-      return await db.transaction<T>((txn) async {
+      final result = await db.transaction<T>((txn) async {
         final trackingTxn = _TrackingTransactionContext(txn);
 
-        final previousTransaction = _activeTransaction;
-        _activeTransaction = trackingTxn;
+        final value = await runZoned(
+          () => callback(trackingTxn),
+          zoneValues: {_activeTransactionZoneKey: trackingTxn},
+        );
 
-        try {
-          final result = await callback(trackingTxn);
-
-          for (final table in trackingTxn.modifiedTables) {
-            _tableChangesController.add(table);
-          }
-
-          return result;
-        } finally {
-          _activeTransaction = previousTransaction;
-        }
+        modifiedTables.addAll(trackingTxn.modifiedTables);
+        return value;
       });
+
+      // Emit table change notifications only after db.transaction has
+      // actually committed. For nested transactions, bubble modified tables
+      // up to the enclosing transaction so rollback of the outer transaction
+      // suppresses notifications.
+      if (outerTransaction is _TrackingTransactionContext) {
+        outerTransaction.modifiedTables.addAll(modifiedTables);
+      } else {
+        for (final table in modifiedTables) {
+          _tableChangesController.add(table);
+        }
+      }
+
+      return result;
     } catch (e, s) {
       if (e is TransactionException) rethrow;
 
@@ -120,13 +132,12 @@ class DatabaseManager {
     String sql, [
     List<dynamic>? arguments,
   ]) async {
-    int result;
-    if (_activeTransaction != null) {
-      result = await _activeTransaction!.execute(table, sql, arguments);
-    } else {
-      result = await db.execute(table, sql, arguments);
-      _tableChangesController.add(table);
+    final txn = activeTransaction;
+    if (txn != null) {
+      return await txn.execute(table, sql, arguments);
     }
+    final result = await db.execute(table, sql, arguments);
+    _tableChangesController.add(table);
     return result;
   }
 
@@ -135,8 +146,9 @@ class DatabaseManager {
     String sql, [
     List<dynamic>? arguments,
   ]) async {
-    if (_activeTransaction != null) {
-      return await _activeTransaction!.getAll(sql, arguments);
+    final txn = activeTransaction;
+    if (txn != null) {
+      return await txn.getAll(sql, arguments);
     }
     return await db.getAll(sql, arguments);
   }
@@ -146,21 +158,21 @@ class DatabaseManager {
     String sql, [
     List<dynamic>? arguments,
   ]) async {
-    if (_activeTransaction != null) {
-      return await _activeTransaction!.get(sql, arguments);
+    final txn = activeTransaction;
+    if (txn != null) {
+      return await txn.get(sql, arguments);
     }
     return await db.get(sql, arguments);
   }
 
   /// Inserts a record using the active transaction if available.
   Future<dynamic> insert(String table, Map<String, dynamic> values) async {
-    dynamic result;
-    if (_activeTransaction != null) {
-      result = await _activeTransaction!.insert(table, values);
-    } else {
-      result = await db.insert(table, values);
-      _tableChangesController.add(table);
+    final txn = activeTransaction;
+    if (txn != null) {
+      return await txn.insert(table, values);
     }
+    final result = await db.insert(table, values);
+    _tableChangesController.add(table);
     return result;
   }
 }

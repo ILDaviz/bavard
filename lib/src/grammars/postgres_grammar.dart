@@ -1,4 +1,5 @@
 import '../schema/blueprint.dart';
+import '../core/exceptions.dart';
 import '../core/grammar.dart';
 import '../core/query_builder.dart';
 
@@ -72,7 +73,7 @@ class PostgresGrammar extends Grammar {
     }
 
     if (col.defaultValue != null) {
-      def += ' DEFAULT ${parameter(col.defaultValue)}';
+      def += ' DEFAULT ${_formatDefaultValue(col.defaultValue)}';
     } else if (col.useCurrent) {
       def += ' DEFAULT CURRENT_TIMESTAMP';
     }
@@ -87,20 +88,43 @@ class PostgresGrammar extends Grammar {
     return def;
   }
 
-  List<String> _compileForeignKeys(Blueprint blueprint) {
-    return blueprint.commands.whereType<ForeignKeyDefinition>().map((fk) {
-      final constraintName = '${blueprint.table}_${fk.column}_foreign';
-      String sql =
-          'CONSTRAINT ${wrap(constraintName)} FOREIGN KEY (${wrap(fk.column)}) REFERENCES ${wrap(fk.onTable!)} (${wrap(fk.referencesColumn!)})';
+  String _formatDefaultValue(dynamic value) {
+    if (value is bool) return value ? 'TRUE' : 'FALSE';
+    if (value is num) return value.toString();
+    if (value is DateTime) return "'${value.toIso8601String()}'";
+    return "'${value.toString().replaceAll("'", "''")}'";
+  }
 
-      if (fk.onDeleteValue != null) {
-        sql += ' ON DELETE ${fk.onDeleteValue}';
-      }
-      if (fk.onUpdateValue != null) {
-        sql += ' ON UPDATE ${fk.onUpdateValue}';
-      }
-      return sql;
-    }).toList();
+  String _compileForeignKeyConstraint(
+    Blueprint blueprint,
+    ForeignKeyDefinition fk,
+  ) {
+    final onTable = fk.onTable;
+    final refCol = fk.referencesColumn;
+    if (onTable == null || refCol == null) {
+      throw InvalidQueryException(
+        'Foreign key on "${fk.column}" requires both .references() and .on().',
+      );
+    }
+
+    final constraintName = '${blueprint.table}_${fk.column}_foreign';
+    String sql =
+        'CONSTRAINT ${wrap(constraintName)} FOREIGN KEY (${wrap(fk.column)}) REFERENCES ${wrap(onTable)} (${wrap(refCol)})';
+
+    if (fk.onDeleteValue != null) {
+      sql += ' ON DELETE ${validateForeignKeyAction(fk.onDeleteValue!)}';
+    }
+    if (fk.onUpdateValue != null) {
+      sql += ' ON UPDATE ${validateForeignKeyAction(fk.onUpdateValue!)}';
+    }
+    return sql;
+  }
+
+  List<String> _compileForeignKeys(Blueprint blueprint) {
+    return blueprint.commands
+        .whereType<ForeignKeyDefinition>()
+        .map((fk) => _compileForeignKeyConstraint(blueprint, fk))
+        .toList();
   }
 
   @override
@@ -131,7 +155,7 @@ class PostgresGrammar extends Grammar {
 
       if (col.defaultValue != null) {
         changes.add(
-          'ALTER TABLE $table ALTER COLUMN $column SET DEFAULT ${parameter(col.defaultValue)}',
+          'ALTER TABLE $table ALTER COLUMN $column SET DEFAULT ${_formatDefaultValue(col.defaultValue)}',
         );
       } else if (col.useCurrent) {
         changes.add(
@@ -165,8 +189,36 @@ class PostgresGrammar extends Grammar {
   @override
   List<String> compileDropIndex(Blueprint blueprint) {
     return blueprint.commands.whereType<DropIndexCommand>().map((cmd) {
+      if (cmd.type == 'dropUnique' || cmd.type == 'dropPrimary') {
+        return 'ALTER TABLE ${wrap(blueprint.table)} DROP CONSTRAINT ${wrap(cmd.name)}';
+      }
       return 'DROP INDEX ${wrap(cmd.name)}';
     }).toList();
+  }
+
+  @override
+  List<String> compileAddUnique(Blueprint blueprint) {
+    return blueprint.commands
+        .whereType<IndexDefinition>()
+        .where((command) => command.type == 'unique')
+        .map((command) {
+          final colStr = command.columns.join('_');
+          final name = command.name ?? '${blueprint.table}_${colStr}_unique';
+          final cols = command.columns.map(wrap).join(', ');
+          return 'ALTER TABLE ${wrap(blueprint.table)} ADD CONSTRAINT ${wrap(name)} UNIQUE ($cols)';
+        })
+        .toList();
+  }
+
+  @override
+  List<String> compileAddForeign(Blueprint blueprint) {
+    return blueprint.commands
+        .whereType<ForeignKeyDefinition>()
+        .map(
+          (fk) =>
+              'ALTER TABLE ${wrap(blueprint.table)} ADD ${_compileForeignKeyConstraint(blueprint, fk)}',
+        )
+        .toList();
   }
 
   @override
@@ -191,7 +243,10 @@ class PostgresGrammar extends Grammar {
 
           switch (command.type) {
             case 'fulltext':
-              final lang = command.languageValue ?? 'english';
+              final lang = (command.languageValue ?? 'english').replaceAll(
+                "'",
+                "''",
+              );
               final tsVector = command.columns
                   .map((col) => "to_tsvector('$lang', ${wrap(col)})")
                   .join(' || ');

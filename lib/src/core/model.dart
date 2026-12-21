@@ -78,6 +78,34 @@ abstract class Model
     return value;
   }
 
+  bool _deepEquals(dynamic a, dynamic b) {
+    if (identical(a, b)) return true;
+    if (a is Map && b is Map) {
+      if (a.length != b.length) return false;
+      for (final key in a.keys) {
+        if (!b.containsKey(key) || !_deepEquals(a[key], b[key])) {
+          return false;
+        }
+      }
+      return true;
+    }
+    if (a is List && b is List) {
+      if (a.length != b.length) return false;
+      for (var i = 0; i < a.length; i++) {
+        if (!_deepEquals(a[i], b[i])) return false;
+      }
+      return true;
+    }
+    if (a is Set && b is Set) {
+      if (a.length != b.length) return false;
+      for (final item in a) {
+        if (!b.any((other) => _deepEquals(item, other))) return false;
+      }
+      return true;
+    }
+    return a == b;
+  }
+
   /// Snapshots current attributes to [original].
   ///
   /// Critical for "Dirty Checking" to ensure only changed fields are sent to the DB.
@@ -91,7 +119,7 @@ abstract class Model
     final current = dehydrateAttributes();
 
     current.forEach((key, value) {
-      if (!original.containsKey(key) || value != original[key]) {
+      if (!original.containsKey(key) || !_deepEquals(value, original[key])) {
         dirty[key] = value;
       }
     });
@@ -160,7 +188,7 @@ abstract class Model
       // Dirty Checking: identify strictly changed values to optimize the SQL payload.
       final dirtyAttributes = <String, dynamic>{};
       dataToSave.forEach((key, value) {
-        if (key != primaryKey && value != original[key]) {
+        if (key != primaryKey && !_deepEquals(value, original[key])) {
           dirtyAttributes[key] = value;
         }
       });

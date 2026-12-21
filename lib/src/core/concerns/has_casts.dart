@@ -84,11 +84,11 @@ mixin HasCasts {
       final value = dehydrateData[key];
 
       if (type == 'json' || type == 'array' || type == 'object') {
-        if (value is String) {
+        if (value is! String) {
           try {
-            dehydrateData[key] = jsonDecode(value);
+            dehydrateData[key] = jsonEncode(value);
           } catch (_) {
-            // Fail-safe
+            // Fail-safe: leave value as-is if not JSON-encodable
           }
         }
       }
@@ -111,6 +111,13 @@ mixin HasCasts {
     final rawType = _totalCasts[key];
 
     if (rawType is AttributeCast) {
+      if (value == null) {
+        try {
+          return rawType.get(value, attributes) as T?;
+        } on TypeError {
+          return null;
+        }
+      }
       return rawType.get(value, attributes) as T?;
     }
 
@@ -199,6 +206,14 @@ mixin HasCasts {
     final rawType = _totalCasts[key];
 
     if (rawType is AttributeCast) {
+      if (value == null) {
+        try {
+          attributes[key] = rawType.set(value, attributes);
+        } on TypeError {
+          attributes[key] = null;
+        }
+        return;
+      }
       attributes[key] = rawType.set(value, attributes);
       return;
     }

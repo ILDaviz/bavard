@@ -39,7 +39,7 @@ void main() {
       expect(dbSpy.lastSql, contains('"imageable_id" = ?'));
 
       expect(dbSpy.lastArgs, contains('posts'));
-      expect(dbSpy.lastArgs, contains('1'));
+      expect(dbSpy.lastArgs, contains(1));
     });
 
     test('It eager loads and unwraps the result to a single Model', () async {

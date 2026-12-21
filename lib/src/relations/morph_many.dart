@@ -14,11 +14,11 @@ class MorphMany<R extends Model> extends Relation<R> {
   /// The discriminator value stored in the `{name}_type` column (defaults to the parent's table name).
   final String type;
 
-  final String id;
+  final dynamic id;
 
   MorphMany(super.parent, super.creator, this.name)
     : type = parent.table,
-      id = parent.id.toString() {
+      id = parent.id {
     addConstraints();
   }
 

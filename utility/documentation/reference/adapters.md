@@ -60,12 +60,9 @@ Best for: **Dart Desktop / Mobile (FFI)**.
 
 ```dart
 import 'dart:async';
-import 'dart:io';
 import 'dart:convert';
 import 'package:sqlite3/sqlite3.dart';
 import 'package:bavard/bavard.dart';
-import 'package:bavard/src/grammars/sqlite_grammar.dart';
-import 'package:bavard/schema.dart';
 
 class SqliteAdapter implements DatabaseAdapter {
   final Database _db;
@@ -213,13 +210,15 @@ mixin _PowerSyncExecutor {
   }
 
   Future<dynamic> _insertInternal(String table, Map<String, dynamic> values) async {
-    if (values.keys.any((k) => !RegExp(r'^[a-zA-Z0-9_]+$').hasMatch(k))) {
-      throw ArgumentError('Invalid column name in insert values');
+    final identRx = RegExp(r'^[A-Za-z_][A-Za-z0-9_]*$');
+    if (!identRx.hasMatch(table) ||
+        values.keys.any((k) => !identRx.hasMatch(k))) {
+      throw ArgumentError('Invalid table or column name in insert values');
     }
 
-    final keys = values.keys.join(', ');
+    final keys = values.keys.map((k) => '"$k"').join(', ');
     final placeholders = List.filled(values.length, '?').join(', ');
-    final sql = 'INSERT INTO $table ($keys) VALUES ($placeholders)';
+    final sql = 'INSERT INTO "$table" ($keys) VALUES ($placeholders)';
 
     await executeRaw(sql, values.values.toList());
 

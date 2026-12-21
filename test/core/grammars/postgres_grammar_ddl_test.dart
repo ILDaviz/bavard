@@ -55,7 +55,10 @@ void main() {
       final sql = grammar.compileCreateTable(blueprint);
 
       expect(sql, contains('"email" VARCHAR(255) UNIQUE NOT NULL'));
-      expect(sql, contains('"username" VARCHAR(255) NOT NULL DEFAULT ?'));
+      expect(
+        sql,
+        contains('"username" VARCHAR(255) NOT NULL DEFAULT \'guest\''),
+      );
     });
   });
 }

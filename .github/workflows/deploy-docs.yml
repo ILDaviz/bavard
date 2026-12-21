@@ -48,9 +48,6 @@ jobs:
       - name: Debug Build Output
         run: ls -R utility/documentation/.vitepress/dist
 
-      - name: Remove .gitignore to allow upload
-        run: rm utility/documentation/.gitignore
-
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
         with:

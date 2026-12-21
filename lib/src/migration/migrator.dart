@@ -35,9 +35,11 @@ class MigrationRegistryEntry {
 class Migrator {
   final DatabaseAdapter _adapter;
   final MigrationRepository _repo;
+  final void Function(String message) _log;
   late final Schema _schema;
 
-  Migrator(this._adapter, this._repo) {
+  Migrator(this._adapter, this._repo, {void Function(String message)? logger})
+    : _log = logger ?? print {
     _schema = Schema(_adapter);
   }
 
@@ -49,19 +51,20 @@ class Migrator {
     await _repo.prepareTable();
     final ran = await _repo.getRanMigrations();
 
-    migrations.sort((a, b) => a.name.compareTo(b.name));
+    final sortedMigrations = List<MigrationRegistryEntry>.of(migrations)
+      ..sort((a, b) => a.name.compareTo(b.name));
 
     final batch = await _repo.getNextBatchNumber();
 
-    for (final migration in migrations) {
+    for (final migration in sortedMigrations) {
       if (!ran.contains(migration.name)) {
-        print('Migrating: ${migration.name}');
+        _log('Migrating: ${migration.name}');
         try {
           await migration.instance.up(_schema);
           await _repo.log(migration.name, batch);
-          print('Migrated:  ${migration.name}');
+          _log('Migrated:  ${migration.name}');
         } catch (e) {
-          print('Error migrating ${migration.name}: $e');
+          _log('Error migrating ${migration.name}: $e');
           rethrow;
         }
       }
@@ -77,7 +80,7 @@ class Migrator {
     final lastBatch = await _repo.getLastBatch();
 
     if (lastBatch.isEmpty) {
-      print('No migrations to rollback.');
+      _log('No migrations to rollback.');
       return;
     }
 
@@ -88,16 +91,16 @@ class Migrator {
       try {
         entry = migrations.firstWhere((m) => m.name == name);
       } on StateError {
-        print(
+        _log(
           'Migration $name found in DB but file missing locally. Skipping rollback logic for it, but removing from DB? No, unsafe.',
         );
         throw Exception('Migration $name not found locally.');
       }
 
-      print('Rolling back: $name');
+      _log('Rolling back: $name');
       await entry.instance.down(_schema);
       await _repo.delete(name);
-      print('Rolled back:  $name');
+      _log('Rolled back:  $name');
     }
   }
 }

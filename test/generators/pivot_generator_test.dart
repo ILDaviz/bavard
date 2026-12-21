@@ -42,7 +42,7 @@ void main() {
 
   Future<String> readOutput(TestBuilderResult result) async {
     final readerWriter = result.readerWriter as dynamic;
-    return await readerWriter.readAsString(outputAsset, hidden: true);
+    return await readerWriter.readAsString(outputAsset, inArtifactTree: true);
   }
 
   group('PivotGenerator', () {

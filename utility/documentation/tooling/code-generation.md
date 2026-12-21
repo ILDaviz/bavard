@@ -13,7 +13,7 @@ This annotation is used to generate, based on the provided schema, the various e
 
 ### Setup
 
-1. Add `build_runner` and `bavard` to your dev dependencies.
+1. Add `bavard` to your `dependencies` and `build_runner` to your `dev_dependencies`.
 2. In your model file, add the `part` directive.
 3. Annotate the class with `@fillable`.
 4. Mix in the generated class (e.g., `$UserFillable`).
@@ -21,6 +21,7 @@ This annotation is used to generate, based on the provided schema, the various e
 
 ```dart
 import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
 
 part 'user.g.dart';
 

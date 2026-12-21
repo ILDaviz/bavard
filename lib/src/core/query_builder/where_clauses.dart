@@ -17,31 +17,56 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     String targetOperator;
     dynamic targetValue;
     String targetBoolean = boolean;
+    JsonPathColumn? jsonPathColumn;
 
     if (column is WhereCondition) {
-      targetColumn = column.column;
-      // If the column name is empty (due to optional name in Schema), resolve it now using the sourceColumn
-      if (targetColumn.isEmpty && column.sourceColumn != null) {
-        targetColumn = _resolveColumnName(column.sourceColumn);
+      if (column.sourceColumn is JsonPathColumn) {
+        jsonPathColumn = column.sourceColumn as JsonPathColumn;
+        targetColumn = jsonPathColumn.rootColumn;
+      } else {
+        targetColumn = column.column;
+        // If the column name is empty (due to optional name in Schema), resolve it now using the sourceColumn
+        if (targetColumn.isEmpty && column.sourceColumn != null) {
+          targetColumn = _resolveColumnName(column.sourceColumn);
+        }
       }
 
       targetOperator = column.operator;
       targetValue = column.value;
       targetBoolean = column.boolean;
+    } else if (column is JsonPathColumn) {
+      jsonPathColumn = column;
+      targetColumn = column.rootColumn;
+      targetOperator = operator;
+      targetValue = value;
     } else {
       targetColumn = _resolveColumnName(column);
       targetOperator = operator;
       targetValue = value;
     }
 
-    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
+    targetBoolean = _normalizeBoolean(targetBoolean);
+
+    final String compiledColumn;
+    if (jsonPathColumn != null) {
+      compiledColumn = _compileJsonPathExpression(jsonPathColumn);
+    } else {
+      _assertIdentifier(targetColumn, dotted: true, what: 'column name');
+      compiledColumn = _grammar.wrap(targetColumn);
+    }
 
     if (targetValue == null) {
       final checkOp = _normalizeOperator(targetOperator);
       if (checkOp == '=' || checkOp == 'IS') {
-        return whereNull(targetColumn, boolean: targetBoolean);
+        return whereNull(
+          jsonPathColumn ?? targetColumn,
+          boolean: targetBoolean,
+        );
       } else if (checkOp == '<>' || checkOp == '!=' || checkOp == 'IS NOT') {
-        return whereNotNull(targetColumn, boolean: targetBoolean);
+        return whereNotNull(
+          jsonPathColumn ?? targetColumn,
+          boolean: targetBoolean,
+        );
       }
     }
 
@@ -69,7 +94,7 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
           targetValue.length,
           _grammar.parameter(null),
         ).join(', ');
-        sqlString = '${_grammar.wrap(targetColumn)} $finalOp ($placeholders)';
+        sqlString = '$compiledColumn $finalOp ($placeholders)';
         _whereBindings.addAll(targetValue);
       }
     } else if (finalOp == 'BETWEEN') {
@@ -79,7 +104,7 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
         );
       }
       sqlString =
-          '${_grammar.wrap(targetColumn)} $finalOp ${_grammar.parameter(targetValue[0])} AND ${_grammar.parameter(targetValue[1])}';
+          '$compiledColumn $finalOp ${_grammar.parameter(targetValue[0])} AND ${_grammar.parameter(targetValue[1])}';
       _whereBindings.addAll(targetValue);
     } else {
       if (targetValue is List) {
@@ -89,14 +114,31 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
         );
       }
 
-      sqlString =
-          '${_grammar.wrap(targetColumn)} $finalOp ${_grammar.parameter(targetValue)}';
+      sqlString = '$compiledColumn $finalOp ${_grammar.parameter(targetValue)}';
       _whereBindings.add(targetValue);
     }
 
     _whereClauses.add({'type': targetBoolean, 'sql': sqlString});
 
     return this as QueryBuilder<T>;
+  }
+
+  String _compileJsonPathExpression(JsonPathColumn jsonCol) {
+    final root = jsonCol.rootColumn;
+    _assertIdentifier(root, dotted: true, what: 'json column name');
+    final qualifiedRoot = root.contains('.') ? root : '$table.$root';
+    final escapedPath = jsonCol.path.replaceAll("'", "''");
+    final prefix = escapedPath.startsWith('[') ? r'$' : r'$.';
+    return "json_extract(${_grammar.wrap(qualifiedRoot)}, '$prefix$escapedPath')";
+  }
+
+  String _compileWhereColumn(dynamic column) {
+    if (column is JsonPathColumn) {
+      return _compileJsonPathExpression(column);
+    }
+    final targetColumn = _resolveColumnName(column);
+    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
+    return _grammar.wrap(targetColumn);
   }
 
   QueryBuilder<T> orWhere(
@@ -152,12 +194,9 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
   }
 
   QueryBuilder<T> whereNull(dynamic column, {String boolean = 'AND'}) {
-    final targetColumn = _resolveColumnName(column);
-    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
-    _whereClauses.add({
-      'type': boolean,
-      'sql': '${_grammar.wrap(targetColumn)} IS NULL',
-    });
+    final targetBoolean = _normalizeBoolean(boolean);
+    final compiled = _compileWhereColumn(column);
+    _whereClauses.add({'type': targetBoolean, 'sql': '$compiled IS NULL'});
     return this as QueryBuilder<T>;
   }
 
@@ -166,12 +205,9 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
   }
 
   QueryBuilder<T> whereNotNull(dynamic column, {String boolean = 'AND'}) {
-    final targetColumn = _resolveColumnName(column);
-    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
-    _whereClauses.add({
-      'type': boolean,
-      'sql': '${_grammar.wrap(targetColumn)} IS NOT NULL',
-    });
+    final targetBoolean = _normalizeBoolean(boolean);
+    final compiled = _compileWhereColumn(column);
+    _whereClauses.add({'type': targetBoolean, 'sql': '$compiled IS NOT NULL'});
     return this as QueryBuilder<T>;
   }
 
@@ -187,10 +223,10 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     List<dynamic> values, {
     String boolean = 'AND',
   }) {
-    final targetColumn = _resolveColumnName(column);
-    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
+    final targetBoolean = _normalizeBoolean(boolean);
+    final compiled = _compileWhereColumn(column);
     if (values.isEmpty) {
-      _whereClauses.add({'type': boolean, 'sql': '0 = 1'});
+      _whereClauses.add({'type': targetBoolean, 'sql': '0 = 1'});
       return this as QueryBuilder<T>;
     }
 
@@ -199,8 +235,8 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
       _grammar.parameter(null),
     ).join(', ');
     _whereClauses.add({
-      'type': boolean,
-      'sql': '${_grammar.wrap(targetColumn)} IN ($placeholders)',
+      'type': targetBoolean,
+      'sql': '$compiled IN ($placeholders)',
     });
     _whereBindings.addAll(values);
     return this as QueryBuilder<T>;
@@ -217,21 +253,21 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     String boolean = 'AND',
     bool not = false,
   }) {
+    final targetBoolean = _normalizeBoolean(boolean);
     if (values.length != 2) {
       throw ArgumentError(
         'whereBetween expects a list with exactly two values [min, max].',
       );
     }
 
-    final targetColumn = _resolveColumnName(column);
-    _assertIdentifier(targetColumn, dotted: true, what: 'column name');
+    final compiled = _compileWhereColumn(column);
 
     final type = not ? 'NOT BETWEEN' : 'BETWEEN';
 
     final sql =
-        '${_grammar.wrap(targetColumn)} $type ${_grammar.parameter(values[0])} AND ${_grammar.parameter(values[1])}';
+        '$compiled $type ${_grammar.parameter(values[0])} AND ${_grammar.parameter(values[1])}';
 
-    _whereClauses.add({'type': boolean, 'sql': sql});
+    _whereClauses.add({'type': targetBoolean, 'sql': sql});
     _whereBindings.addAll(values);
 
     return this as QueryBuilder<T>;
@@ -264,12 +300,13 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     String boolean = 'AND',
     bool not = false,
   }) {
+    final targetBoolean = _normalizeBoolean(boolean);
     final type = not ? 'NOT EXISTS' : 'EXISTS';
     final subSql = query.toSql();
 
-    _whereClauses.add({'type': boolean, 'sql': '$type ($subSql)'});
+    _whereClauses.add({'type': targetBoolean, 'sql': '$type ($subSql)'});
 
-    _whereBindings.addAll(query._whereBindings);
+    _whereBindings.addAll(query._getAllBindings());
     return this as QueryBuilder<T>;
   }
 
@@ -293,7 +330,8 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     List<dynamic> bindings = const [],
     String boolean = 'AND',
   }) {
-    _whereClauses.add({'type': boolean, 'sql': sql});
+    final targetBoolean = _normalizeBoolean(boolean);
+    _whereClauses.add({'type': targetBoolean, 'sql': sql});
     _whereBindings.addAll(bindings);
     return this as QueryBuilder<T>;
   }
@@ -320,26 +358,33 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
     String? operator,
     String boolean = 'AND',
   ]) {
+    final targetBoolean = _normalizeBoolean(boolean);
+
     if (first is List) {
       for (final condition in first) {
         if (condition is List) {
           if (condition.length == 2) {
-            whereColumn(condition[0], condition[1], '=', boolean);
+            whereColumn(condition[0], condition[1], '=', targetBoolean);
           } else if (condition.length >= 3) {
-            whereColumn(condition[0], condition[2], condition[1], boolean);
+            whereColumn(
+              condition[0],
+              condition[2],
+              condition[1],
+              targetBoolean,
+            );
           }
         }
       }
       return this as QueryBuilder<T>;
     }
 
-    final targetFirst = first.toString();
-    final targetSecond = second?.toString();
-    final targetOperator = operator ?? '=';
-
-    if (targetSecond == null) {
+    if (second == null) {
       throw ArgumentError('whereColumn requires at least two columns.');
     }
+
+    final targetFirst = _resolveColumnName(first);
+    final targetSecond = _resolveColumnName(second);
+    final targetOperator = operator ?? '=';
 
     _assertIdentifier(targetFirst, dotted: true, what: 'column name');
     _assertIdentifier(targetSecond, dotted: true, what: 'column name');
@@ -353,7 +398,7 @@ mixin _WhereClauses<T extends Model> on _QueryBuilderBase<T> {
 
     final sqlString =
         '${_grammar.wrap(targetFirst)} $finalOp ${_grammar.wrap(targetSecond)}';
-    _whereClauses.add({'type': boolean, 'sql': sqlString});
+    _whereClauses.add({'type': targetBoolean, 'sql': sqlString});
 
     return this as QueryBuilder<T>;
   }

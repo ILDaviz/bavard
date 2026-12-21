@@ -32,8 +32,8 @@ void main() {
 
         const flag = BoolColumn('active');
         expect(flag.schemaType, 'boolean');
-        expect(flag.isTrue().value, 1);
-        expect(flag.isFalse().value, 0);
+        expect(flag.isTrue().value, isTrue);
+        expect(flag.isFalse().value, isFalse);
 
         final start = DateTime.utc(2026, 1, 1);
         final end = DateTime.utc(2026, 1, 31);
@@ -64,7 +64,7 @@ void main() {
       const arr = ArrayColumn('tags');
       expect(arr.schemaType, 'array');
       expect(arr.containsPattern('x').value, '%x%');
-      expect(arr.index<String>(1).toString(), "json_extract(tags, '\$.[1]')");
+      expect(arr.index<String>(1).toString(), "json_extract(tags, '\$[1]')");
 
       const obj = ObjectColumn('data');
       expect(obj.schemaType, 'object');

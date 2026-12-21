@@ -5,12 +5,15 @@ import 'models.dart';
 
 String isoNow() => DateTime.now().toIso8601String();
 
+int _failedTests = 0;
+
 Future<void> runTest(String name, Future<void> Function() testBody) async {
   stdout.write('Testing: $name... ');
   try {
     await testBody();
     print('✅ PASS');
   } catch (e, s) {
+    _failedTests++;
     print('❌ FAIL');
     print('   Error: $e');
     print('   Stack: $s');
@@ -18,6 +21,7 @@ Future<void> runTest(String name, Future<void> Function() testBody) async {
 }
 
 Future<void> runIntegrationTests() async {
+  _failedTests = 0;
   // TEST 1: Basic CRUD & Validation
   await runTest('CRUD Operations', () async {
     final user = User({
@@ -216,6 +220,14 @@ Future<void> runIntegrationTests() async {
     if (softDeletedTask == null) throw 'Record was physically deleted from DB!';
     if (softDeletedTask.attributes['deleted_at'] == null)
       throw 'deleted_at column is null!';
+    if (softDeletedTask.deletedAt == null)
+      throw 'deletedAt getter returned null for soft-deleted task!';
+
+    await softDeletedTask.restore();
+    final restored = await Task().query().find(id);
+    if (restored == null) throw 'restore() did not restore soft-deleted task!';
+    if (restored.deletedAt != null)
+      throw 'deletedAt should be null after restore()!';
   });
 
   // TEST 9: JSON Casting
@@ -704,6 +716,12 @@ Future<void> runIntegrationTests() async {
     if (posts.last.attributes['title'] != 'Active 2')
       throw 'Data mismatch in conditional load';
   });
+
+  if (_failedTests > 0) {
+    print('\n❌ --- $_failedTests INTEGRATION TEST(S) FAILED --- ❌');
+    exitCode = 1;
+    throw StateError('$_failedTests integration test(s) failed.');
+  }
 
   print('\n🎉 --- ALL SYSTEMS GO: CORE IS STABLE --- 🎉');
 }

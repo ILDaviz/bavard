@@ -10,7 +10,7 @@ abstract class BavardException implements Exception {
   const BavardException(this.message, [this.originalError, this.stackTrace]);
 
   @override
-  String toString() => 'ActiveSyncException: $message';
+  String toString() => 'BavardException: $message';
 }
 
 /// Thrown when a requested model cannot be found in the database.

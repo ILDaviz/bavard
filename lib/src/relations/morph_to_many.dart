@@ -38,7 +38,8 @@ class MorphToMany<R extends Model> extends Relation<R> {
   /// parents from different tables that might share the same numeric ID.
   @override
   void addConstraints() {
-    join(pivotTable, '$table.id', '=', '$pivotTable.$pivotRelatedId');
+    final relatedPk = creator({}).primaryKey;
+    join(pivotTable, '$table.$relatedPk', '=', '$pivotTable.$pivotRelatedId');
     where('$pivotTable.$pivotMorphId', parent.id);
     where('$pivotTable.$pivotMorphType', parent.table);
   }
@@ -57,22 +58,38 @@ class MorphToMany<R extends Model> extends Relation<R> {
     ScopeCallback? scope,
     Map<String, ScopeCallback?> nested = const {},
   }) async {
-    final parentIds = getKeys(models, parent.primaryKey);
-    final db = DatabaseManager().db;
+    final parentIds = getKeys(
+      models,
+      parent.primaryKey,
+    ).where((id) => id != null).toList();
+    if (parentIds.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
+
+    final dbManager = DatabaseManager();
+    final grammar = dbManager.db.grammar;
 
     final relatedForeignKey = Utils.foreignKey(table);
 
-    final pivotTableWrap = db.grammar.wrap(pivotTable);
-    final pivotMorphTypeWrap = db.grammar.wrap(pivotMorphType);
-    final nameWrap = db.grammar.wrap('${name}_id');
+    final pivotTableWrap = grammar.wrap(pivotTable);
+    final pivotMorphTypeWrap = grammar.wrap(pivotMorphType);
+    final nameWrap = grammar.wrap('${name}_id');
 
     final pivotSql =
         "SELECT * FROM $pivotTableWrap WHERE $pivotMorphTypeWrap = ? AND $nameWrap IN (${parentIds.map((_) => '?').join(',')})";
 
-    final params = [parent.table, ...parentIds];
-    final pivotRows = await db.getAll(pivotSql, params);
+    final params = grammar.prepareBindings([parent.table, ...parentIds]);
+    final pivotRows = await dbManager.getAll(pivotSql, params);
 
-    if (pivotRows.isEmpty) return;
+    if (pivotRows.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
 
     final relatedIds = pivotRows
         .map((r) => r[relatedForeignKey])

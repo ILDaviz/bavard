@@ -1,4 +1,5 @@
 import '../schema/blueprint.dart';
+import 'exceptions.dart';
 import 'query_builder.dart';
 
 class RawExpression {
@@ -47,6 +48,32 @@ abstract class Grammar {
 
   /// Compiles the statements to drop a foreign key constraint. (Migration tool)
   List<String> compileDropForeign(Blueprint blueprint);
+
+  /// Compiles statements to add UNIQUE constraints/indexes on an existing table.
+  List<String> compileAddUnique(Blueprint blueprint) => const [];
+
+  /// Compiles statements to add foreign key constraints on an existing table.
+  List<String> compileAddForeign(Blueprint blueprint) => const [];
+
+  static const Set<String> _allowedForeignKeyActions = {
+    'CASCADE',
+    'SET NULL',
+    'SET DEFAULT',
+    'RESTRICT',
+    'NO ACTION',
+  };
+
+  /// Validates a foreign key ON DELETE / ON UPDATE referential action.
+  String validateForeignKeyAction(String action) {
+    final normalized = action.trim().toUpperCase().replaceAll(
+      RegExp(r'\s+'),
+      ' ',
+    );
+    if (!_allowedForeignKeyActions.contains(normalized)) {
+      throw InvalidQueryException('Invalid foreign key action: $action');
+    }
+    return action.trim();
+  }
 
   /// Wraps a value (table or column name) in quotes.
   String wrap(String value);
@@ -116,8 +143,15 @@ abstract class Grammar {
               RegExp(r'\s+as\s+', caseSensitive: false),
             );
             if (parts.length == 2) {
-              return '${wrap(parts[0])} AS ${wrap(parts[1])}';
+              final lhs = parts[0].trim();
+              final rhs = parts[1].trim();
+              final compiledLhs = lhs.contains('(') ? lhs : wrap(lhs);
+              return '$compiledLhs AS ${wrap(rhs)}';
             }
+          }
+
+          if (colStr.contains('(')) {
+            return colStr;
           }
 
           if (needsPrefixing &&

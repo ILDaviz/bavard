@@ -104,8 +104,8 @@ Exceptions thrown by the framework that you should handle.
 | `QueryException` | Thrown when a raw SQL error occurs (syntax error, constraint violation). |
 | `TransactionException` | Thrown when a transaction fails or is explicitly rolled back. |
 | `InvalidQueryException` | Thrown when the QueryBuilder detects unsafe or malformed input. |
-| `MassAssignmentException` | Thrown when trying to mass-assign a guarded attribute (if configured). |
-| `RelationNotFoundException` | Thrown when accessing an undefined relationship. |
+| `MassAssignmentException` | Available exception type for strict mass-assignment handling (by default `fill()` skips guarded attributes). |
+| `RelationNotFoundException` | Available exception type for strict relation lookup handling (by default `getRelation()` returns `null`). |
 | `DatabaseNotInitializedException` | Thrown if you try to use a Model before calling `setDatabase()`. |
 
 ## Annotations & Tooling

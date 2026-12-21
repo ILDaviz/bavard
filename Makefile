@@ -3,7 +3,7 @@
 CURRENT_VERSION := $(shell python3 -c "print(next(line.split(':')[1].strip() for line in open('pubspec.yaml') if line.startswith('version:')))")
 
 help:
-	@echo "📘 Bravard ORM Release Manager"
+	@echo "📘 Bavard ORM Release Manager"
 	@echo "ℹ️  Current Version: $(CURRENT_VERSION)"
 	@echo "Usage: make release v=X.Y.Z"
 	@echo "Example: make release v=0.0.2"
@@ -43,7 +43,7 @@ test-all:
 	@echo "✅ Unit Tests Passed"
 	@echo "--------------------------------------"
 	@echo "🧪 Running Builder Usage Example Tests..."
-	cd example/builder_usage && dart pub get && dart run build_runner build --delete-conflicting-outputs && dart test
+	cd example/builder_usage && dart pub get && dart run build_runner build && dart test
 	@echo "✅ Builder Usage Tests Passed"
 	@echo "--------------------------------------"
 	@echo "🐳 Running SQLite Integration Tests..."

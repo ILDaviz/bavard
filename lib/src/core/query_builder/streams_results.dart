@@ -12,31 +12,42 @@ mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
   Stream<List<T>> watch() {
     _applyScopes();
     final manager = DatabaseManager();
-    final controller = StreamController<List<T>>();
+    StreamSubscription<String>? subscription;
+    var latestGeneration = 0;
 
-    get()
-        .then((data) {
-          if (!controller.isClosed) controller.add(data);
-        })
-        .catchError((e) {
-          if (!controller.isClosed) controller.addError(e);
-        });
+    late final StreamController<List<T>> controller;
 
-    final subscription = manager.tableChanges.where((t) => t == table).listen((
-      _,
-    ) async {
+    Future<void> fetchAndEmit() async {
+      final generation = ++latestGeneration;
       try {
         final data = await get();
-        if (!controller.isClosed) controller.add(data);
-      } catch (e) {
-        if (!controller.isClosed) controller.addError(e);
+        if (!controller.isClosed && generation == latestGeneration) {
+          controller.add(data);
+        }
+      } catch (e, s) {
+        if (!controller.isClosed && generation == latestGeneration) {
+          controller.addError(e, s);
+        }
       }
-    });
+    }
 
-    controller.onCancel = () {
-      subscription.cancel();
-      controller.close();
-    };
+    controller = StreamController<List<T>>(
+      onListen: () {
+        subscription = manager.tableChanges.where((t) => t == table).listen((
+          _,
+        ) {
+          fetchAndEmit();
+        });
+        fetchAndEmit();
+      },
+      onCancel: () async {
+        await subscription?.cancel();
+        subscription = null;
+        if (!controller.isClosed) {
+          await controller.close();
+        }
+      },
+    );
 
     return controller.stream;
   }
@@ -45,17 +56,18 @@ mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
   ///
   /// Uses **keyset pagination** to fetch [batchSize] records at a time: after the
   /// first batch, every subsequent query resumes strictly after the last row
-  /// already yielded, via a `WHERE (key > last) OR (key = last AND id > lastId)`
+  /// already yielded, via a `(key > last) OR (key = last AND id > lastId)`
   /// predicate. Unlike offset pagination this stays O(1) per batch on indexed
   /// keys (no repeated table scan) and never skips or duplicates rows when rows
   /// are inserted or deleted while streaming.
   ///
-  /// Ordering is always deterministic: the query's `orderBy` (if any) is kept
-  /// and the primary key is appended as a tiebreaker; without an explicit
+  /// Ordering is always deterministic: any `orderBy` clauses on the query are
+  /// kept and the primary key is appended as a tiebreaker; without an explicit
   /// `orderBy`, results stream in ascending primary key order.
   ///
-  /// An `offset` set on the query is honored for the first
-  /// batch only, after which iteration continues by keyset.
+  /// An `offset` set on the query is honored for the first batch only, after
+  /// which iteration continues by keyset. A `limit` set on the query caps the
+  /// total number of yielded models.
   ///
   /// Note: when an explicit `orderBy` targets a nullable column, rows holding
   /// `NULL` in it cannot be ordered reliably across batches — prefer a
@@ -68,30 +80,44 @@ mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
   /// }
   /// ```
   Stream<T> cursor({int batchSize = 100}) async* {
-    final primaryKey = creator(const {}).primaryKey;
+    if (batchSize <= 0) {
+      throw ArgumentError.value(
+        batchSize,
+        'batchSize',
+        'Must be greater than 0',
+      );
+    }
+
+    final primaryKey = _modelInstance.primaryKey;
     final pkColumn = _joinClauses.isNotEmpty && !primaryKey.contains('.')
         ? '$table.$primaryKey'
         : primaryKey;
     final pkWrapped = _grammar.wrap(pkColumn);
 
-    // Deterministic ordering: the user's sort column plus the primary key as
-    // a tiebreaker (always ascending) to guarantee a total, stable order.
-    final sortColumn = _orderByColumn;
-    final sortAttribute = sortColumn?.split('.').last;
-    final isDesc = _orderByDirection == 'DESC';
-    final orderSql = sortColumn != null
-        ? '$_orderBySql, $pkWrapped ASC'
-        : '$pkWrapped ASC';
+    // Deterministic ordering: all user sort columns plus the primary key as a
+    // final ascending tiebreaker to guarantee a total, stable order.
+    final sortSpecs = <({String column, String direction})>[
+      ..._orderBySpecs,
+      (column: pkColumn, direction: 'ASC'),
+    ];
+    final orderClauses = <String>[..._orderByClauses, '$pkWrapped ASC'];
 
-    // Composite cursor position: [sortColumnValue?, primaryKeyValue].
+    // Composite cursor position aligned with [sortSpecs].
     List<dynamic>? cursorPosition;
     var isFirstBatch = true;
+    int? remaining = _queryLimit;
 
-    while (true) {
+    while (remaining == null || remaining > 0) {
+      final fetchSize = remaining != null && remaining < batchSize
+          ? remaining
+          : batchSize;
+
       // Create a fresh clone for each batch to ensure isolation.
       final batchQuery = cast<T>(creator, instanceFactory: _instanceFactory);
-      batchQuery._orderBySql = orderSql;
-      batchQuery.limit(batchSize);
+      batchQuery._orderByClauses
+        ..clear()
+        ..addAll(orderClauses);
+      batchQuery.limit(fetchSize);
 
       if (isFirstBatch) {
         isFirstBatch = false;
@@ -104,9 +130,7 @@ mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
         if (cursorPosition != null) {
           _applyKeysetPredicate(
             batchQuery,
-            sortColumn: sortColumn,
-            primaryKey: pkColumn,
-            isDesc: isDesc,
+            sortSpecs: sortSpecs,
             position: cursorPosition,
           );
         }
@@ -122,44 +146,51 @@ mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
         yield model;
       }
 
-      if (batch.length < batchSize) {
+      if (remaining != null) {
+        remaining -= batch.length;
+        if (remaining <= 0) break;
+      }
+
+      if (batch.length < fetchSize) {
         break;
       }
 
       final last = batch.last;
-      cursorPosition = [
-        if (sortAttribute != null) last.attributes[sortAttribute],
-        last.attributes[primaryKey],
-      ];
+      cursorPosition = sortSpecs.map((spec) {
+        final attrName = spec.column.split('.').last;
+        return last.attributes[attrName];
+      }).toList();
     }
   }
 
-  /// Adds the keyset predicate resuming strictly after [position]:
-  /// `(key OP last) OR (key = last AND id > lastId)`, where `OP` follows the
-  /// sort direction of the key column.
+  /// Adds the lexicographic keyset predicate resuming strictly after [position]:
+  /// for `[c0, c1, ...]`, generates `(c0 OP0 p0) OR (c0 = p0 AND (c1 OP1 p1 ...))`.
   void _applyKeysetPredicate(
     QueryBuilder<T> batchQuery, {
-    required String? sortColumn,
-    required String primaryKey,
-    required bool isDesc,
+    required List<({String column, String direction})> sortSpecs,
     required List<dynamic> position,
   }) {
-    batchQuery.whereGroup((q) {
-      // Without an explicit sort column the cursor is the primary key alone.
-      if (sortColumn == null) {
-        q.where(primaryKey, position[0], '>');
-        return;
+    void buildLevel(QueryBuilder<T> q, int index) {
+      final spec = sortSpecs[index];
+      final value = position[index];
+      final op = spec.direction == 'DESC' ? '<' : '>';
+
+      q.where(spec.column, value, op);
+
+      if (index + 1 < sortSpecs.length) {
+        q.orWhereGroup((nested) {
+          nested.where(spec.column, value, '=');
+          if (index + 2 == sortSpecs.length) {
+            final lastSpec = sortSpecs[index + 1];
+            final lastOp = lastSpec.direction == 'DESC' ? '<' : '>';
+            nested.where(lastSpec.column, position[index + 1], lastOp);
+          } else {
+            nested.whereGroup((deeper) => buildLevel(deeper, index + 1));
+          }
+        });
       }
+    }
 
-      final sortValue = position[0];
-      final sortOperator = isDesc ? '<' : '>';
-
-      q.where(sortColumn, sortValue, sortOperator);
-      q.orWhereGroup((nested) {
-        nested
-          ..where(sortColumn, sortValue, '=')
-          ..where(primaryKey, position[1], '>');
-      });
-    });
+    batchQuery.whereGroup((q) => buildLevel(q, 0));
   }
 }

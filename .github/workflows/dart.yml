@@ -19,10 +19,10 @@ jobs:
         run: dart pub get
 
       - name: Verify formatting
-        run: dart format --output=none --set-exit-if-changed lib test
+        run: dart format --output=none --set-exit-if-changed lib test example/main.dart
 
       - name: Analyze project source
-        run: dart analyze --fatal-infos
+        run: dart analyze --fatal-infos && dart analyze --fatal-infos example/main.dart
 
       - name: Run tests with coverage
         run: dart test --coverage=coverage
@@ -51,7 +51,7 @@ jobs:
         run: cd example/builder_usage && dart pub get
 
       - name: Run code generation
-        run: cd example/builder_usage && dart run build_runner build --delete-conflicting-outputs
+        run: cd example/builder_usage && dart run build_runner build
 
       - name: Run generated-code tests
         run: cd example/builder_usage && dart test

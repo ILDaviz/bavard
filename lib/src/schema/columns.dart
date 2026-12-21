@@ -68,13 +68,13 @@ class TextColumn extends Column<String> {
   String get schemaType => 'string';
 
   WhereCondition contains(String value) =>
-      WhereCondition(name!, 'LIKE', '%$value%', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '%$value%', sourceColumn: this);
 
   WhereCondition startsWith(String value) =>
-      WhereCondition(name!, 'LIKE', '$value%', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '$value%', sourceColumn: this);
 
   WhereCondition endsWith(String value) =>
-      WhereCondition(name!, 'LIKE', '%$value', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '%$value', sourceColumn: this);
 }
 
 class IntColumn extends Column<int> {
@@ -84,19 +84,19 @@ class IntColumn extends Column<int> {
   String get schemaType => 'integer';
 
   WhereCondition greaterThan(int value) =>
-      WhereCondition(name!, '>', value, sourceColumn: this);
+      WhereCondition(toString(), '>', value, sourceColumn: this);
 
   WhereCondition lessThan(int value) =>
-      WhereCondition(name!, '<', value, sourceColumn: this);
+      WhereCondition(toString(), '<', value, sourceColumn: this);
 
   WhereCondition greaterThanOrEqual(int value) =>
-      WhereCondition(name!, '>=', value, sourceColumn: this);
+      WhereCondition(toString(), '>=', value, sourceColumn: this);
 
   WhereCondition lessThanOrEqual(int value) =>
-      WhereCondition(name!, '<=', value, sourceColumn: this);
+      WhereCondition(toString(), '<=', value, sourceColumn: this);
 
   WhereCondition between(int min, int max) =>
-      WhereCondition(name!, 'BETWEEN', [min, max], sourceColumn: this);
+      WhereCondition(toString(), 'BETWEEN', [min, max], sourceColumn: this);
 }
 
 class DoubleColumn extends Column<double> {
@@ -106,31 +106,35 @@ class DoubleColumn extends Column<double> {
   String get schemaType => 'doubleType';
 
   WhereCondition greaterThan(double value) =>
-      WhereCondition(name!, '>', value, sourceColumn: this);
+      WhereCondition(toString(), '>', value, sourceColumn: this);
 
   WhereCondition lessThan(double value) =>
-      WhereCondition(name!, '<', value, sourceColumn: this);
+      WhereCondition(toString(), '<', value, sourceColumn: this);
 
   WhereCondition greaterThanOrEqual(double value) =>
-      WhereCondition(name!, '>=', value, sourceColumn: this);
+      WhereCondition(toString(), '>=', value, sourceColumn: this);
 
   WhereCondition lessThanOrEqual(double value) =>
-      WhereCondition(name!, '<=', value, sourceColumn: this);
+      WhereCondition(toString(), '<=', value, sourceColumn: this);
 
   WhereCondition between(double min, double max) =>
-      WhereCondition(name!, 'BETWEEN', [min, max], sourceColumn: this);
+      WhereCondition(toString(), 'BETWEEN', [min, max], sourceColumn: this);
 }
 
-/// Maps a Dart [bool] to an integer column (1 for true, 0 for false).
-/// Useful for databases like SQLite that lack a native BOOLEAN type.
+/// Maps a Dart [bool] to a boolean database column.
+///
+/// Passes native `bool` values so [SQLiteGrammar] prepares them as `1`/`0`
+/// while [PostgresGrammar] preserves native `BOOLEAN` values.
 class BoolColumn extends Column<bool> {
   const BoolColumn(super.name, {super.isNullable, super.isGuarded});
 
   @override
   String get schemaType => 'boolean';
 
-  WhereCondition isTrue() => WhereCondition(name!, '=', 1, sourceColumn: this);
-  WhereCondition isFalse() => WhereCondition(name!, '=', 0, sourceColumn: this);
+  WhereCondition isTrue() =>
+      WhereCondition(toString(), '=', true, sourceColumn: this);
+  WhereCondition isFalse() =>
+      WhereCondition(toString(), '=', false, sourceColumn: this);
 }
 
 /// Persists [DateTime] objects as ISO-8601 strings to maintain sorting and comparison capabilities.
@@ -140,14 +144,22 @@ class DateTimeColumn extends Column<DateTime> {
   @override
   String get schemaType => 'datetime';
 
-  WhereCondition after(DateTime value) =>
-      WhereCondition(name!, '>', value.toIso8601String(), sourceColumn: this);
+  WhereCondition after(DateTime value) => WhereCondition(
+    toString(),
+    '>',
+    value.toIso8601String(),
+    sourceColumn: this,
+  );
 
-  WhereCondition before(DateTime value) =>
-      WhereCondition(name!, '<', value.toIso8601String(), sourceColumn: this);
+  WhereCondition before(DateTime value) => WhereCondition(
+    toString(),
+    '<',
+    value.toIso8601String(),
+    sourceColumn: this,
+  );
 
   WhereCondition between(DateTime start, DateTime end) =>
-      WhereCondition(name!, 'BETWEEN', [start, end], sourceColumn: this);
+      WhereCondition(toString(), 'BETWEEN', [start, end], sourceColumn: this);
 }
 
 /// Represents a virtual column extracted from a JSON structure using a specific path.
@@ -167,7 +179,8 @@ class JsonPathColumn<T> extends Column<T> {
   @override
   String toString() {
     final escapedPath = path.replaceAll("'", "''");
-    return "json_extract($rootColumn, '\$.$escapedPath')";
+    final prefix = escapedPath.startsWith('[') ? r'$' : r'$.';
+    return "json_extract($rootColumn, '$prefix$escapedPath')";
   }
 
   WhereCondition greaterThan(num value) =>
@@ -201,10 +214,10 @@ class JsonColumn extends Column<dynamic> {
   String get schemaType => 'json';
 
   WhereCondition containsPattern(String value) =>
-      WhereCondition(name!, 'LIKE', '%$value%', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '%$value%', sourceColumn: this);
 
   /// Creates a virtual column pointing to a specific key within this JSON object.
-  JsonPathColumn<T> key<T>(String path) => JsonPathColumn<T>(name!, path);
+  JsonPathColumn<T> key<T>(String path) => JsonPathColumn<T>(toString(), path);
 }
 
 /// Specialized column for storing JSON arrays.
@@ -215,10 +228,11 @@ class ArrayColumn extends Column<List<dynamic>> {
   String get schemaType => 'array';
 
   WhereCondition containsPattern(String value) =>
-      WhereCondition(name!, 'LIKE', '%$value%', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '%$value%', sourceColumn: this);
 
   /// Creates a virtual column pointing to a specific index within this array.
-  JsonPathColumn<T> index<T>(int index) => JsonPathColumn<T>(name!, '[$index]');
+  JsonPathColumn<T> index<T>(int index) =>
+      JsonPathColumn<T>(toString(), '[$index]');
 }
 
 /// Specialized column for storing JSON objects (Maps).
@@ -229,9 +243,9 @@ class ObjectColumn extends Column<Map<String, dynamic>> {
   String get schemaType => 'object';
 
   WhereCondition containsPattern(String value) =>
-      WhereCondition(name!, 'LIKE', '%$value%', sourceColumn: this);
+      WhereCondition(toString(), 'LIKE', '%$value%', sourceColumn: this);
 
-  JsonPathColumn<T> key<T>(String path) => JsonPathColumn<T>(name!, path);
+  JsonPathColumn<T> key<T>(String path) => JsonPathColumn<T>(toString(), path);
 }
 
 /// Maps Dart [Enum]s to database strings using the enum's `name`.
@@ -243,15 +257,15 @@ class EnumColumn<T extends Enum> extends Column<T> {
 
   @override
   WhereCondition equals(T value) =>
-      WhereCondition(name!, '=', value.name, sourceColumn: this);
+      WhereCondition(toString(), '=', value.name, sourceColumn: this);
 
   @override
   WhereCondition notEquals(T value) =>
-      WhereCondition(name!, '!=', value.name, sourceColumn: this);
+      WhereCondition(toString(), '!=', value.name, sourceColumn: this);
 
   @override
   WhereCondition inList(List<T> values) => WhereCondition(
-    name!,
+    toString(),
     'IN',
     values.map((e) => e.name).toList(),
     sourceColumn: this,
@@ -259,7 +273,7 @@ class EnumColumn<T extends Enum> extends Column<T> {
 
   @override
   WhereCondition notInList(List<T> values) => WhereCondition(
-    name!,
+    toString(),
     'NOT IN',
     values.map((e) => e.name).toList(),
     sourceColumn: this,

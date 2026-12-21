@@ -1,7 +1,16 @@
 import 'dart:async';
-import 'package:analyzer/dart/element/element.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/dart/element/element.dart';
+import 'package:analyzer/dart/element/type.dart';
 import 'package:build/build.dart';
+
+/// Escapes a string so it is safe inside a single-quoted Dart literal.
+String escapeDartString(String value) {
+  return value
+      .replaceAll(r'\', r'\\')
+      .replaceAll("'", r"\'")
+      .replaceAll(r'$', r'\$');
+}
 
 Future<void> getColumnFromSchema(
   FieldElement? schemaField,
@@ -9,24 +18,23 @@ Future<void> getColumnFromSchema(
   List<ColumnInfo> columnsData,
 ) async {
   if (schemaField != null && schemaField.isStatic) {
-    AstNode? astNode;
-
-    final resolver = buildStep.resolver as dynamic;
-
-    final fragment = (schemaField as dynamic).firstFragment;
-    astNode = await resolver.astNodeFor(fragment, resolve: true);
+    final astNode = await buildStep.resolver.astNodeFor(
+      schemaField.firstFragment,
+      resolve: true,
+    );
 
     if (astNode is VariableDeclaration) {
       final initializer = astNode.initializer;
 
       if (initializer is RecordLiteral) {
         for (var field in initializer.fields) {
-          if (field is NamedExpression) {
-            final propertyName = field.name.label.name;
-            final expression = field.expression;
+          if (field is RecordLiteralNamedField) {
+            final propertyName = field.name.lexeme;
+            final expression = field.fieldExpression;
 
             if (expression is InstanceCreationExpression) {
-              final typeName = expression.staticType?.element?.name;
+              final staticType = expression.staticType;
+              final typeName = staticType?.element?.name;
               final args = expression.argumentList.arguments;
 
               String? dbName;
@@ -52,14 +60,37 @@ Future<void> getColumnFromSchema(
                 }
               }
 
-              bool isNullable = false;
-              bool isGuarded = false;
+              // Initialize per-column-type defaults BEFORE reading explicit arguments
+              bool isNullable =
+                  typeName == 'CreatedAtColumn' ||
+                  typeName == 'UpdatedAtColumn' ||
+                  typeName == 'DeletedAtColumn';
+              bool isGuarded =
+                  typeName == 'IdColumn' ||
+                  typeName == 'CreatedAtColumn' ||
+                  typeName == 'UpdatedAtColumn' ||
+                  typeName == 'DeletedAtColumn';
+
+              // Positional bool overrides for IdColumn / CreatedAtColumn / UpdatedAtColumn / DeletedAtColumn:
+              // Constructor signature is ([String? name, bool isNullable, bool isGuarded])
+              final positionalArgs = args
+                  .where((a) => a is! NamedArgument)
+                  .toList();
+              if (positionalArgs.length >= 2 &&
+                  positionalArgs[1] is BooleanLiteral) {
+                isNullable = (positionalArgs[1] as BooleanLiteral).value;
+              }
+              if (positionalArgs.length >= 3 &&
+                  positionalArgs[2] is BooleanLiteral) {
+                isGuarded = (positionalArgs[2] as BooleanLiteral).value;
+              }
 
               for (var arg in args) {
-                if (arg is NamedExpression) {
-                  final argName = arg.name.label.name;
-                  if (arg.expression is BooleanLiteral) {
-                    final value = (arg.expression as BooleanLiteral).value;
+                if (arg is NamedArgument) {
+                  final argName = arg.name.lexeme;
+                  if (arg.argumentExpression is BooleanLiteral) {
+                    final value =
+                        (arg.argumentExpression as BooleanLiteral).value;
                     if (argName == 'isNullable') isNullable = value;
                     if (argName == 'isGuarded') isGuarded = value;
                   }
@@ -68,6 +99,7 @@ Future<void> getColumnFromSchema(
 
               String? baseType;
               String? castType;
+              String? enumTypeName;
 
               switch (typeName) {
                 case 'TextColumn':
@@ -89,22 +121,15 @@ Future<void> getColumnFromSchema(
                   castType = 'bool';
                   break;
                 case 'DateTimeColumn':
-                  baseType = 'DateTime';
-                  castType = 'datetime';
-                  break;
                 case 'CreatedAtColumn':
                 case 'UpdatedAtColumn':
                 case 'DeletedAtColumn':
                   baseType = 'DateTime';
                   castType = 'datetime';
-                  // Defaults for these columns
-                  isNullable = true;
-                  isGuarded = true;
                   break;
                 case 'IdColumn':
                   baseType = 'dynamic';
                   castType = 'id';
-                  isGuarded = true;
                   break;
                 case 'JsonColumn':
                   baseType = 'dynamic';
@@ -118,6 +143,18 @@ Future<void> getColumnFromSchema(
                   baseType = 'Map<String, dynamic>';
                   castType = 'object';
                   break;
+                case 'EnumColumn':
+                  if (staticType is InterfaceType &&
+                      staticType.typeArguments.isNotEmpty) {
+                    final argType = staticType.typeArguments.first
+                        .getDisplayString();
+                    if (argType != 'Enum' && argType != 'dynamic') {
+                      baseType = argType;
+                      enumTypeName = argType;
+                      castType = 'string';
+                    }
+                  }
+                  break;
               }
 
               if (dbName != null && baseType != null) {
@@ -129,10 +166,13 @@ Future<void> getColumnFromSchema(
                   ColumnInfo(
                     propertyName: propertyName,
                     dbName: dbName,
+                    baseType: baseType,
                     dartType: dartType,
                     castType: castType!,
+                    isNullable: isNullable,
                     isGuarded: isGuarded,
                     columnType: typeName ?? 'Column',
+                    enumTypeName: enumTypeName,
                   ),
                 );
               }
@@ -147,17 +187,25 @@ Future<void> getColumnFromSchema(
 class ColumnInfo {
   final String propertyName;
   final String dbName;
+  final String baseType;
   final String dartType;
   final String castType;
+  final bool isNullable;
   final bool isGuarded;
   final String columnType;
+  final String? enumTypeName;
+
+  bool get isEnum => enumTypeName != null;
 
   ColumnInfo({
     required this.propertyName,
     required this.dbName,
+    required this.baseType,
     required this.dartType,
     required this.castType,
+    required this.isNullable,
     required this.isGuarded,
     required this.columnType,
+    this.enumTypeName,
   });
 }

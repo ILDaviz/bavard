@@ -3,7 +3,8 @@ module.exports = {
   darkMode: 'class',
   content: [
     "./.vitepress/**/*.{js,ts,vue}",
-    "./**/*.md",
+    "./index.md",
+    "./{guide,core,relationships,advanced,tooling,reference,api}/**/*.md",
   ],
   theme: {
     extend: {

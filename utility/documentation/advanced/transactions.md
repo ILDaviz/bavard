@@ -27,8 +27,8 @@ The transaction callback receives a `TransactionContext` (`txn`). If you are usi
 
 ```dart
 await DatabaseManager().transaction((txn) async {
-  await txn.execute('INSERT INTO logs ...');
+  await txn.execute('logs', 'INSERT INTO logs (message) VALUES (?)', ['ok']);
 });
 ```
 
-However, `Model` operations (`save`, `delete`, `query`) automatically detect the active transaction on the `DatabaseManager`, so you don't need to pass the context explicitly to them.
+However, `Model` operations (`save`, `delete`, `query`) automatically detect the active transaction via Dart `Zone`s on the `DatabaseManager`, so concurrent async operations outside the transaction stay isolated and `watch()` notifications are emitted only after the outermost transaction commits.

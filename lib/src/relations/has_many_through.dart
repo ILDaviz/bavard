@@ -16,17 +16,25 @@ class HasManyThrough<R extends Model, I extends Model> extends Relation<R> {
   /// Foreign key on the Target table pointing to the Intermediate model.
   final String? secondKey;
 
+  /// Optional polymorphic type column/value applied to both lazy and eager queries.
+  final String? morphTypeColumn;
+  final String? morphTypeValue;
+
   HasManyThrough(
     super.parent,
     super.creator,
     this.intermediateCreator,
     this.firstKey,
-    this.secondKey,
-  ) {
+    this.secondKey, {
+    this.morphTypeColumn,
+    this.morphTypeValue,
+  }) {
     addConstraints();
   }
 
   String get _intermediateTable => intermediateCreator({}).table;
+
+  String get _intermediatePrimaryKey => intermediateCreator({}).primaryKey;
 
   /// Resolves the foreign key pointing to Parent, defaulting to snake_case convention if null.
   String get _firstKey => firstKey ?? Utils.foreignKey(parent.table);
@@ -36,21 +44,23 @@ class HasManyThrough<R extends Model, I extends Model> extends Relation<R> {
 
   /// Configures the query for a single parent instance.
   ///
-  /// Performs an INNER JOIN between the Target and Intermediate tables (`target.second_key = intermediate.id`)
+  /// Performs an INNER JOIN between the Target and Intermediate tables (`target.second_key = intermediate.pk`)
   /// so that results can be filtered by the Parent's ID (`intermediate.first_key = parent.id`).
   @override
   void addConstraints() {
     join(
       _intermediateTable,
-      '$_intermediateTable.id',
+      '$_intermediateTable.$_intermediatePrimaryKey',
       '=',
       '$table.$_secondKey',
     );
     where('$_intermediateTable.$_firstKey', parent.id);
+    if (morphTypeColumn != null && morphTypeValue != null) {
+      where('$table.$morphTypeColumn', morphTypeValue);
+    }
   }
 
   /// Eagerly loads relationships for a list of parents to avoid N+1 queries.
-  ///
   @override
   Future<void> match(
     List<Model> models,
@@ -58,23 +68,50 @@ class HasManyThrough<R extends Model, I extends Model> extends Relation<R> {
     ScopeCallback? scope,
     Map<String, ScopeCallback?> nested = const {},
   }) async {
-    final parentIds = getKeys(models, parent.primaryKey);
+    final parentIds = getKeys(
+      models,
+      parent.primaryKey,
+    ).where((id) => id != null).toList();
 
-    final intermediateResults = await intermediateCreator(
-      {},
-    ).newQuery().select(['id', _firstKey]).whereIn(_firstKey, parentIds).get();
+    if (parentIds.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
+
+    final intermediatePk = _intermediatePrimaryKey;
+    final intermediateResults = await intermediateCreator({})
+        .newQuery()
+        .select([intermediatePk, _firstKey])
+        .whereIn(_firstKey, parentIds)
+        .get();
 
     final intermediateMap = {
       for (var r in intermediateResults)
-        normKey(r.id): normKey(r.attributes[_firstKey]),
+        normKey(r.attributes[intermediatePk]): normKey(r.attributes[_firstKey]),
     };
 
-    final intermediateIds = intermediateMap.keys.whereType<String>().toList();
-    if (intermediateIds.isEmpty) return;
+    final intermediateIds = intermediateResults
+        .map((r) => r.attributes[intermediatePk])
+        .where((id) => id != null)
+        .toSet()
+        .toList();
+
+    if (intermediateIds.isEmpty) {
+      for (final model in models) {
+        model.relations[relationName] = <R>[];
+      }
+      return;
+    }
 
     final query = creator({}).newQuery();
     query.withRelations(nested);
     query.whereIn(_secondKey, intermediateIds);
+
+    if (morphTypeColumn != null && morphTypeValue != null) {
+      query.where(morphTypeColumn!, morphTypeValue);
+    }
 
     if (scope != null) {
       scope(query);
