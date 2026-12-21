@@ -216,7 +216,7 @@ Future<void> runIntegrationTests() async {
     if (search != null)
       throw 'Soft Deleted record was found by standard query!';
 
-    final softDeletedTask = await Task().withTrashed().find(id);
+    final softDeletedTask = await Task().withTrashed().find(id) as Task?;
     if (softDeletedTask == null) throw 'Record was physically deleted from DB!';
     if (softDeletedTask.attributes['deleted_at'] == null)
       throw 'deleted_at column is null!';

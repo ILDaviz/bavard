@@ -298,6 +298,10 @@ void main() {
         expect(doc.deletedAt, isA<DateTime>());
         expect(doc.deletedAt!.year, 2026);
 
+        // Also works when model does not explicitly declare casts for deleted_at
+        final untyped = _CustomPkModel({'created_at': '2026-03-04T05:06:07Z'});
+        expect(untyped.getAttribute<DateTime>('created_at')?.month, 3);
+
         await doc.restore();
 
         final updateSql = db.history.firstWhere(

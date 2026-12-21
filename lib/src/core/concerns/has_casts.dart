@@ -164,6 +164,9 @@ mixin HasCasts {
         return null;
 
       default:
+        if (T == DateTime && value is String) {
+          return DateTime.tryParse(value) as T?;
+        }
         try {
           return value as T;
         } catch (_) {
