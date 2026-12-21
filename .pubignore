@@ -1,0 +1,11 @@
+utility/
+example/builder_usage/
+example/postgresql-docker/
+example/shared_test_suite/
+example/sqlite-docker/
+doc/
+coverage/
+.idea/
+.github/
+.dockerignore
+Makefile
