@@ -1,15 +1,10 @@
-import '../database_manager.dart';
-import '../exceptions.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
-import 'identifiers.dart';
+part of '../query_builder.dart';
 
 /// Query execution: retrieval (get/first/find), hydration with eager loading,
 /// and write statements (update/delete/insert).
-mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
+mixin _ExecutesQueries<T extends Model> on _QueryBuilderBase<T> {
   Future<T?> find(dynamic id) {
-    final clone = cast<T>(creator, instanceFactory: instanceFactory);
+    final clone = cast<T>(creator, instanceFactory: _instanceFactory);
     return clone.where('id', id).first();
   }
 
@@ -32,7 +27,7 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
   }
 
   Future<T?> first() async {
-    final clone = cast<T>(creator, instanceFactory: instanceFactory);
+    final clone = cast<T>(creator, instanceFactory: _instanceFactory);
     clone.limit(1);
     final results = await clone.get();
     return results.isNotEmpty ? results.first : null;
@@ -40,10 +35,10 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
 
   /// Executes the compiled query and hydrates results.
   Future<List<T>> get() async {
-    applyScopes();
+    _applyScopes();
     final dbManager = DatabaseManager();
-    final sql = compileSql();
-    final allBindings = grammar.prepareBindings(getAllBindings());
+    final sql = _compileSql();
+    final allBindings = _grammar.prepareBindings(_getAllBindings());
 
     try {
       final resultRows = await dbManager.getAll(sql, allBindings);
@@ -60,29 +55,31 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
   }
 
   Future<int> update(Map<dynamic, dynamic> values) async {
-    applyScopes();
+    _applyScopes();
 
     if (values.isEmpty) {
       return 0;
     }
 
     final resolvedValues = values.map((key, value) {
-      return MapEntry(resolveColumnNameForWrite(key), value);
+      final colName = _resolveColumnNameForWrite(key);
+      _assertIdentifier(colName, dotted: false, what: 'column name');
+      return MapEntry(colName, value);
     });
 
-    final sql = grammar.compileUpdate(this as QueryBuilder, resolvedValues);
-    final allBindings = grammar.prepareBindings([
+    final sql = _grammar.compileUpdate(this as QueryBuilder, resolvedValues);
+    final allBindings = _grammar.prepareBindings([
       ...resolvedValues.values,
-      ...whereBindings,
+      ..._whereBindings,
     ]);
 
     return await DatabaseManager().execute(table, sql, allBindings);
   }
 
   Future<int> delete() async {
-    applyScopes();
-    final sql = grammar.compileDelete(this as QueryBuilder);
-    final bindings = grammar.prepareBindings(whereBindings);
+    _applyScopes();
+    final sql = _grammar.compileDelete(this as QueryBuilder);
+    final bindings = _grammar.prepareBindings(_whereBindings);
 
     return await DatabaseManager().execute(table, sql, bindings);
   }
@@ -97,8 +94,8 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
     }
 
     final resolvedValues = values.map((key, value) {
-      final colName = resolveColumnNameForWrite(key);
-      assertIdentifier(colName, dotted: false, what: 'column name');
+      final colName = _resolveColumnNameForWrite(key);
+      _assertIdentifier(colName, dotted: false, what: 'column name');
       return MapEntry(colName, value);
     });
 
@@ -114,8 +111,8 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
 
     final resolvedValues = values.map((map) {
       return map.map((key, value) {
-        final colName = resolveColumnNameForWrite(key);
-        assertIdentifier(colName, dotted: false, what: 'column name');
+        final colName = _resolveColumnNameForWrite(key);
+        _assertIdentifier(colName, dotted: false, what: 'column name');
         return MapEntry(colName, value);
       });
     }).toList();
@@ -129,8 +126,8 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
       }
     }
 
-    final sql = grammar.compileInsert(this as QueryBuilder, resolvedValues);
-    final allBindings = grammar.prepareBindings(bindings);
+    final sql = _grammar.compileInsert(this as QueryBuilder, resolvedValues);
+    final allBindings = _grammar.prepareBindings(bindings);
 
     final affected = await DatabaseManager().execute(table, sql, allBindings);
     return affected > 0;
@@ -141,13 +138,13 @@ mixin ExecutesQueries<T extends Model> on QueryBuilderBase<T> {
   /// Iterates through the result set [models] and matches related records in-memory
   /// or via secondary queries.
   Future<void> _eagerLoad(List<T> models) async {
-    if (eagerLoads.isEmpty || models.isEmpty) return;
+    if (_eagerLoads.isEmpty || models.isEmpty) return;
 
     final rootScopes = <String, ScopeCallback?>{};
     final rootNested = <String, Map<String, ScopeCallback?>>{};
     final uniqueRoots = <String>{};
 
-    eagerLoads.forEach((path, scope) {
+    _eagerLoads.forEach((path, scope) {
       final parts = path.split('.');
       final root = parts[0];
       final nestedPath = parts.length > 1 ? parts.sublist(1).join('.') : null;

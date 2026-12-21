@@ -1,4 +1,4 @@
-import '../exceptions.dart';
+part of '../query_builder.dart';
 
 /// Strict identifier patterns guarding against SQL injection in identifiers
 /// (tables, columns), which cannot be parameterized.
@@ -11,10 +11,10 @@ final RegExp _dottedIdentifier = RegExp(
 /// Operators accepted in WHERE value comparisons (logic-injection whitelist).
 ///
 /// Includes the compound operators handled by dedicated branches in
-/// `WhereClauses.where`: IN/NOT IN require a List value, BETWEEN requires a
-/// [min, max] pair. Column-to-column comparisons use [allowedColumnOps]
+/// `where()`: IN/NOT IN require a List value, BETWEEN requires a
+/// [min, max] pair. Column-to-column comparisons use [_allowedColumnOps]
 /// instead.
-const Set<String> allowedWhereOps = {
+const Set<String> _allowedWhereOps = {
   '=',
   '!=',
   '<>',
@@ -33,26 +33,22 @@ const Set<String> allowedWhereOps = {
 ///
 /// Compound operators (IN, BETWEEN) are excluded on purpose: they require
 /// value lists and have no column-to-column semantics.
-const Set<String> allowedColumnOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
+const Set<String> _allowedColumnOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
 
 /// Operators accepted in JOIN ... ON clauses.
-const Set<String> allowedJoinOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
+const Set<String> _allowedJoinOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
 
 /// Operators accepted in HAVING clauses.
-const Set<String> allowedHavingOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
+const Set<String> _allowedHavingOps = {'=', '!=', '<>', '>', '<', '>=', '<='};
 
 /// Normalizes an operator (trim + uppercase) for whitelist comparison.
-String normalizeOperator(String op) => op.trim().toUpperCase();
+String _normalizeOperator(String op) => op.trim().toUpperCase();
 
 /// Security Check: Ensures identifiers (tables, columns) match a strict regex.
 ///
 /// Necessary because identifiers cannot be parameterized in SQL, making them
 /// vulnerable to injection if not sanitized.
-void assertIdentifier(
-  String v, {
-  required bool dotted,
-  required String what,
-}) {
+void _assertIdentifier(String v, {required bool dotted, required String what}) {
   final ok = dotted
       ? _dottedIdentifier.hasMatch(v)
       : _tableIdentifier.hasMatch(v);

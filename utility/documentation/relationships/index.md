@@ -117,7 +117,7 @@ final comments = await post?.comments().get(); // Returns List<Comment>
 
 // You can chain query methods
 final recentComments = await post?.comments()
-    .where('created_at', '2023-01-01', operator: '>')
+    .where('created_at', '2023-01-01', '>')
     .orderBy('created_at', direction: 'DESC')
     .get();
 ```

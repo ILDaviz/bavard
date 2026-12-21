@@ -1,14 +1,9 @@
-import '../exceptions.dart';
-import '../grammar.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
-import 'identifiers.dart';
+part of '../query_builder.dart';
 
 /// Projection (SELECT), ordering, limiting and DISTINCT control.
-mixin SelectClauses<T extends Model> on QueryBuilderBase<T> {
+mixin _SelectClauses<T extends Model> on _QueryBuilderBase<T> {
   QueryBuilder<T> select(List<dynamic> columns) {
-    selectColumns = columns.map(resolveColumnName).toList();
+    _selectColumns = columns.map<dynamic>(_resolveColumnName).toList();
     return this as QueryBuilder<T>;
   }
 
@@ -16,42 +11,42 @@ mixin SelectClauses<T extends Model> on QueryBuilderBase<T> {
   ///
   /// Convenience method for adding COUNT, SUM, etc. to the query.
   QueryBuilder<T> selectRaw(String expression) {
-    if (selectColumns.length == 1 && selectColumns.first == '*') {
-      selectColumns = [RawExpression(expression)];
+    if (_selectColumns.length == 1 && _selectColumns.first == '*') {
+      _selectColumns = [RawExpression(expression)];
     } else {
-      selectColumns.add(RawExpression(expression));
+      _selectColumns.add(RawExpression(expression));
     }
     return this as QueryBuilder<T>;
   }
 
   QueryBuilder<T> orderBy(dynamic column, {String direction = 'ASC'}) {
-    final targetColumn = resolveColumnName(column);
-    assertIdentifier(targetColumn, dotted: true, what: 'orderBy column');
+    final targetColumn = _resolveColumnName(column);
+    _assertIdentifier(targetColumn, dotted: true, what: 'orderBy column');
 
     final dirUpper = direction.toUpperCase();
     if (dirUpper != 'ASC' && dirUpper != 'DESC') {
       throw InvalidQueryException('Invalid direction for orderBy: $direction');
     }
 
-    orderByColumn = targetColumn;
-    orderByDirection = dirUpper;
-    orderBySql = '${grammar.wrap(targetColumn)} $dirUpper';
+    _orderByColumn = targetColumn;
+    _orderByDirection = dirUpper;
+    _orderBySql = '${_grammar.wrap(targetColumn)} $dirUpper';
     return this as QueryBuilder<T>;
   }
 
   QueryBuilder<T> limit(int limit) {
-    queryLimit = limit;
+    _queryLimit = limit;
     return this as QueryBuilder<T>;
   }
 
   QueryBuilder<T> offset(int offset) {
-    queryOffset = offset;
+    _queryOffset = offset;
     return this as QueryBuilder<T>;
   }
 
   /// Forces the query to return distinct results.
   QueryBuilder<T> distinct() {
-    isDistinct = true;
+    _isDistinct = true;
     return this as QueryBuilder<T>;
   }
 }

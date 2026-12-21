@@ -69,12 +69,15 @@ release: check-git
 	@echo "   Target Version:  $(v)"
 	@echo "--------------------------------------"
 
-	@echo "🔄 Updating version in pubspec.yaml..."
-	@python3 -c "import sys; f='pubspec.yaml'; lines=open(f).readlines(); open(f,'w').writelines(['version: '+sys.argv[1]+'\n' if line.startswith('version:') else line for line in lines])" $(v)
-
-	@echo "📦 Committing release files..."
-	git add pubspec.yaml
-	git commit -m "chore: release v$(v)"
+	@if [ "$(CURRENT_VERSION)" != "$(v)" ]; then \
+		echo "🔄 Updating version in pubspec.yaml..."; \
+		python3 -c "import sys; f='pubspec.yaml'; lines=open(f).readlines(); open(f,'w').writelines(['version: '+sys.argv[1]+'\n' if line.startswith('version:') else line for line in lines])" $(v); \
+		echo "📦 Committing release files..."; \
+		git add pubspec.yaml; \
+		git commit -m "chore: release v$(v)"; \
+	else \
+		echo "ℹ️  pubspec.yaml is already at $(v); skipping version bump commit."; \
+	fi
 
 	@echo "🏷️ Creating Tag v$(v)..."
 	git tag v$(v)

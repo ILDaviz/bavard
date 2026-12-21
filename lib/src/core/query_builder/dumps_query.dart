@@ -1,13 +1,11 @@
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
+part of '../query_builder.dart';
 
 /// Debugging helpers that render the compiled SQL with inlined bindings.
-mixin DumpsRawSql<T extends Model> on QueryBuilderBase<T> {
+mixin _DumpsRawSql<T extends Model> on _QueryBuilderBase<T> {
   String toRawSql() {
-    applyScopes();
-    String sql = compileSql();
-    final allBindings = grammar.prepareBindings(getAllBindings());
+    _applyScopes();
+    String sql = _compileSql();
+    final allBindings = _grammar.prepareBindings(_getAllBindings());
 
     int index = 0;
     StringBuffer result = StringBuffer();
@@ -43,7 +41,7 @@ mixin DumpsRawSql<T extends Model> on QueryBuilderBase<T> {
   String _formatValueForDebug(dynamic value) {
     if (value == null) return 'NULL';
     if (value is num) return value.toString();
-    if (value is bool) return grammar.formatBoolForDebug(value);
+    if (value is bool) return _grammar.formatBoolForDebug(value);
     if (value is DateTime) return "'${value.toIso8601String()}'";
     return "'${value.toString().replaceAll("'", "''")}'";
   }
@@ -54,8 +52,8 @@ mixin DumpsRawSql<T extends Model> on QueryBuilderBase<T> {
   }
 
   QueryBuilder<T> printQueryAndBindings() {
-    print('\x1B[34m[QUERY]\x1B[0m ${compileSql()}');
-    print('\x1B[33m[BINDINGS]\x1B[0m ${getAllBindings()}');
+    print('\x1B[34m[QUERY]\x1B[0m ${_compileSql()}');
+    print('\x1B[33m[BINDINGS]\x1B[0m ${_getAllBindings()}');
     return this as QueryBuilder<T>;
   }
 

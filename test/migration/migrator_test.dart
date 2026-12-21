@@ -17,6 +17,26 @@ class TestMigration extends Migration {
   }
 }
 
+class FailingUpMigration extends Migration {
+  @override
+  Future<void> up(Schema schema) async {
+    throw StateError('up failed');
+  }
+
+  @override
+  Future<void> down(Schema schema) async {}
+}
+
+class FailingDownMigration extends Migration {
+  @override
+  Future<void> up(Schema schema) async {}
+
+  @override
+  Future<void> down(Schema schema) async {
+    throw StateError('down failed');
+  }
+}
+
 void main() {
   group('Migrator', () {
     late MockDatabaseSpy db;
@@ -91,6 +111,61 @@ void main() {
       expect(
         db.history.any((sql) => sql.startsWith('DELETE FROM migrations')),
         isTrue,
+      );
+    });
+
+    test('MigrationRegistryEntry derives snake_case name by default', () {
+      final entry = MigrationRegistryEntry(TestMigration());
+      expect(entry.name, 'test_migration');
+    });
+
+    test('runUp rethrows migration errors', () async {
+      await expectLater(
+        () => migrator.runUp([
+          MigrationRegistryEntry(FailingUpMigration(), 'failing_up'),
+        ]),
+        throwsStateError,
+      );
+    });
+
+    test(
+      'runDown returns early when there are no migrations to rollback',
+      () async {
+        db.setMockData({'SELECT * FROM migrations WHERE batch': []});
+
+        await migrator.runDown([MigrationRegistryEntry(TestMigration(), 'm1')]);
+        expect(
+          db.history.any((sql) => sql.startsWith('DELETE FROM migrations')),
+          isFalse,
+        );
+      },
+    );
+
+    test('runDown throws when a DB migration is missing locally', () async {
+      db.setMockData({
+        'SELECT * FROM migrations WHERE batch': [
+          {'migration_name': 'missing_migration'},
+        ],
+      });
+
+      await expectLater(
+        () => migrator.runDown([MigrationRegistryEntry(TestMigration(), 'm1')]),
+        throwsException,
+      );
+    });
+
+    test('runDown rethrows migration down errors', () async {
+      db.setMockData({
+        'SELECT * FROM migrations WHERE batch': [
+          {'migration_name': 'failing_down'},
+        ],
+      });
+
+      await expectLater(
+        () => migrator.runDown([
+          MigrationRegistryEntry(FailingDownMigration(), 'failing_down'),
+        ]),
+        throwsStateError,
       );
     });
   });

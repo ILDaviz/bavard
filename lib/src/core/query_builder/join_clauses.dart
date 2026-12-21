@@ -1,31 +1,27 @@
-import '../exceptions.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
-import 'identifiers.dart';
+part of '../query_builder.dart';
 
 /// JOIN clauses and eager-load relationship queueing.
-mixin JoinClauses<T extends Model> on QueryBuilderBase<T> {
+mixin _JoinClauses<T extends Model> on _QueryBuilderBase<T> {
   QueryBuilder<T> join(
     String table,
     dynamic one,
     String operator,
     dynamic two,
   ) {
-    assertIdentifier(table, dotted: false, what: 'join table name');
-    final targetOne = resolveColumnName(one);
-    final targetTwo = resolveColumnName(two);
+    _assertIdentifier(table, dotted: false, what: 'join table name');
+    final targetOne = _resolveColumnName(one);
+    final targetTwo = _resolveColumnName(two);
 
-    assertIdentifier(targetOne, dotted: true, what: 'join lhs');
-    assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
+    _assertIdentifier(targetOne, dotted: true, what: 'join lhs');
+    _assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
 
-    final op = normalizeOperator(operator);
-    if (!allowedJoinOps.contains(op)) {
+    final op = _normalizeOperator(operator);
+    if (!_allowedJoinOps.contains(op)) {
       throw InvalidQueryException('Invalid operator for join: $operator');
     }
 
-    joinClauses.add(
-      'JOIN ${grammar.wrap(table)} ON ${grammar.wrap(targetOne)} $op ${grammar.wrap(targetTwo)}',
+    _joinClauses.add(
+      'JOIN ${_grammar.wrap(table)} ON ${_grammar.wrap(targetOne)} $op ${_grammar.wrap(targetTwo)}',
     );
     return this as QueryBuilder<T>;
   }
@@ -37,20 +33,20 @@ mixin JoinClauses<T extends Model> on QueryBuilderBase<T> {
     String operator,
     dynamic two,
   ) {
-    assertIdentifier(table, dotted: false, what: 'join table name');
-    final targetOne = resolveColumnName(one);
-    final targetTwo = resolveColumnName(two);
+    _assertIdentifier(table, dotted: false, what: 'join table name');
+    final targetOne = _resolveColumnName(one);
+    final targetTwo = _resolveColumnName(two);
 
-    assertIdentifier(targetOne, dotted: true, what: 'join lhs');
-    assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
+    _assertIdentifier(targetOne, dotted: true, what: 'join lhs');
+    _assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
 
-    final op = normalizeOperator(operator);
-    if (!allowedJoinOps.contains(op)) {
+    final op = _normalizeOperator(operator);
+    if (!_allowedJoinOps.contains(op)) {
       throw InvalidQueryException('Invalid operator for join: $operator');
     }
 
-    joinClauses.add(
-      'LEFT JOIN ${grammar.wrap(table)} ON ${grammar.wrap(targetOne)} $op ${grammar.wrap(targetTwo)}',
+    _joinClauses.add(
+      'LEFT JOIN ${_grammar.wrap(table)} ON ${_grammar.wrap(targetOne)} $op ${_grammar.wrap(targetTwo)}',
     );
     return this as QueryBuilder<T>;
   }
@@ -62,20 +58,20 @@ mixin JoinClauses<T extends Model> on QueryBuilderBase<T> {
     String operator,
     dynamic two,
   ) {
-    assertIdentifier(table, dotted: false, what: 'join table name');
-    final targetOne = resolveColumnName(one);
-    final targetTwo = resolveColumnName(two);
+    _assertIdentifier(table, dotted: false, what: 'join table name');
+    final targetOne = _resolveColumnName(one);
+    final targetTwo = _resolveColumnName(two);
 
-    assertIdentifier(targetOne, dotted: true, what: 'join lhs');
-    assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
+    _assertIdentifier(targetOne, dotted: true, what: 'join lhs');
+    _assertIdentifier(targetTwo, dotted: true, what: 'join rhs');
 
-    final op = normalizeOperator(operator);
-    if (!allowedJoinOps.contains(op)) {
+    final op = _normalizeOperator(operator);
+    if (!_allowedJoinOps.contains(op)) {
       throw InvalidQueryException('Invalid operator for join: $operator');
     }
 
-    joinClauses.add(
-      'RIGHT JOIN ${grammar.wrap(table)} ON ${grammar.wrap(targetOne)} $op ${grammar.wrap(targetTwo)}',
+    _joinClauses.add(
+      'RIGHT JOIN ${_grammar.wrap(table)} ON ${_grammar.wrap(targetOne)} $op ${_grammar.wrap(targetTwo)}',
     );
     return this as QueryBuilder<T>;
   }
@@ -90,14 +86,14 @@ mixin JoinClauses<T extends Model> on QueryBuilderBase<T> {
   QueryBuilder<T> withRelations(dynamic relations) {
     if (relations is List) {
       for (final relation in relations) {
-        eagerLoads[relation.toString()] = null;
+        _eagerLoads[relation.toString()] = null;
       }
     } else if (relations is Map) {
       relations.forEach((key, value) {
         if (value is ScopeCallback) {
-          eagerLoads[key.toString()] = value;
+          _eagerLoads[key.toString()] = value;
         } else if (value == null) {
-          eagerLoads[key.toString()] = null;
+          _eagerLoads[key.toString()] = null;
         } else {
           throw ArgumentError('Invalid scope callback for relation $key');
         }

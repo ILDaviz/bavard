@@ -355,9 +355,7 @@ class BelongsToMany<R extends Model> extends Relation<R> {
           clone.relations.addAll(original.relations);
 
           if (_pivotCreator != null) {
-            clone.pivot = _pivotCreator != null
-                ? _pivotCreator!(pivotRow)
-                : GenericPivot(pivotRow);
+            clone.pivot = _pivotCreator!(pivotRow);
           }
 
           matches.add(clone);

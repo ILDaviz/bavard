@@ -1,13 +1,4 @@
-import 'package:meta/meta.dart';
-
-import '../../schema/columns.dart';
-
-import '../concerns/has_timestamps.dart';
-import '../database_manager.dart';
-import '../grammar.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'identifiers.dart';
+part of '../query_builder.dart';
 
 /// Shared state and core plumbing behind [QueryBuilder].
 ///
@@ -19,7 +10,7 @@ import 'identifiers.dart';
 /// Concrete behavior is composed by [QueryBuilder] through the thematic
 /// mixins under `src/core/query_builder/`, mirroring the `concerns/` pattern
 /// used by [Model].
-abstract class QueryBuilderBase<T extends Model> {
+abstract class _QueryBuilderBase<T extends Model> {
   final String table;
 
   /// This create empty instance of the model.
@@ -27,94 +18,58 @@ abstract class QueryBuilderBase<T extends Model> {
   final T Function(Map<String, dynamic>) creator;
 
   /// Internal factory for empty instances (used during generic casting or hydration).
-  @protected
-  final T Function() instanceFactory;
+  final T Function() _instanceFactory;
 
   late final T _modelInstance;
+  final List<Map<String, dynamic>> _whereClauses = [];
+  final List<dynamic> _whereBindings = [];
+  final List<String> _joinClauses = [];
+  final Map<String, ScopeCallback?> _eagerLoads = {};
+  List<dynamic> _selectColumns = ['*'];
+  final List<String> _groupByColumns = [];
+  final List<Map<String, dynamic>> _havingClauses = [];
+  final List<dynamic> _havingBindings = [];
+  final List<Map<String, dynamic>> _unionQueries = [];
+  bool _isDistinct = false;
+  final Map<String, ScopeCallback> _globalScopes = {};
+  bool _ignoreGlobalScopes = false;
+  bool _scopesApplied = false;
+  int? _queryOffset;
+  String? _orderBySql;
 
-  @protected
-  final List<Map<String, dynamic>> whereClauses = [];
-
-  @protected
-  final List<dynamic> whereBindings = [];
-
-  @protected
-  final List<String> joinClauses = [];
-
-  @protected
-  final Map<String, ScopeCallback?> eagerLoads = {};
-
-  @protected
-  List<dynamic> selectColumns = ['*'];
-
-  @protected
-  final List<String> groupByColumns = [];
-
-  @protected
-  final List<Map<String, dynamic>> havingClauses = [];
-
-  @protected
-  final List<dynamic> havingBindings = [];
-
-  @protected
-  final List<Map<String, dynamic>> unionQueries = [];
-
-  @protected
-  bool isDistinct = false;
-
-  @protected
-  final Map<String, ScopeCallback> globalScopes = {};
-
-  @protected
-  bool ignoreGlobalScopes = false;
-
-  @protected
-  bool scopesApplied = false;
-
-  @protected
-  int? queryOffset;
-
-  @protected
-  String? orderBySql;
-
-  /// Resolved column behind [orderBySql] and its direction, tracked separately
-  /// so `QueryBuilder.cursor` can build keyset pagination predicates on a
+  /// Resolved column behind [_orderBySql] and its direction, tracked separately
+  /// so `cursor()` can build keyset pagination predicates on a
   /// stable sort key.
-  @protected
-  String? orderByColumn;
-
-  @protected
-  String orderByDirection = 'ASC';
-
-  @protected
-  int? queryLimit;
+  String? _orderByColumn;
+  String _orderByDirection = 'ASC';
+  int? _queryLimit;
 
   /// Validates [table] immediately to prevent identifier injection attacks.
-  QueryBuilderBase(this.table, this.creator, {T Function()? instanceFactory})
-    : instanceFactory = instanceFactory ?? (() => creator(const {}).newInstance() as T) {
-    assertIdentifier(table, dotted: false, what: 'table name');
-    _modelInstance = this.instanceFactory();
+  _QueryBuilderBase(this.table, this.creator, {T Function()? instanceFactory})
+    : _instanceFactory =
+          instanceFactory ?? (() => creator(const {}).newInstance() as T) {
+    _assertIdentifier(table, dotted: false, what: 'table name');
+    _modelInstance = _instanceFactory();
   }
 
   /// Helper to access the current database grammar.
-  @protected
-  Grammar get grammar => DatabaseManager().db.grammar;
+  Grammar get _grammar => DatabaseManager().db.grammar;
 
-  List<Map<String, dynamic>> get wheres => whereClauses;
-  List<dynamic> get columns => selectColumns;
-  List<String> get joins => joinClauses;
-  List<String> get groups => groupByColumns;
-  List<Map<String, dynamic>> get havings => havingClauses;
-  List<Map<String, dynamic>> get unions => unionQueries;
-  bool get distinctValue => isDistinct;
-  String? get orders => orderBySql;
-  int? get limitValue => queryLimit;
-  int? get offsetValue => queryOffset;
+  List<Map<String, dynamic>> get wheres => _whereClauses;
+  List<dynamic> get columns => _selectColumns;
+  List<String> get joins => _joinClauses;
+  List<String> get groups => _groupByColumns;
+  List<Map<String, dynamic>> get havings => _havingClauses;
+  List<Map<String, dynamic>> get unions => _unionQueries;
+  bool get distinctValue => _isDistinct;
+  String? get orders => _orderBySql;
+  int? get limitValue => _queryLimit;
+  int? get offsetValue => _queryOffset;
 
   /// Returns the raw SQL string compiled from current state.
   String toSql() {
-    applyScopes();
-    return compileSql();
+    _applyScopes();
+    return _compileSql();
   }
 
   // ---------------------------------------------------------------------------
@@ -122,37 +77,34 @@ abstract class QueryBuilderBase<T extends Model> {
   // ---------------------------------------------------------------------------
 
   QueryBuilder<T> withGlobalScope(String name, ScopeCallback scope) {
-    globalScopes[name] = scope;
+    _globalScopes[name] = scope;
     return this as QueryBuilder<T>;
   }
 
   QueryBuilder<T> withoutGlobalScopes() {
-    ignoreGlobalScopes = true;
+    _ignoreGlobalScopes = true;
     return this as QueryBuilder<T>;
   }
 
   QueryBuilder<T> withoutGlobalScope(String name) {
-    globalScopes.remove(name);
+    _globalScopes.remove(name);
     return this as QueryBuilder<T>;
   }
 
-  @protected
-  void applyScopes() {
-    if (ignoreGlobalScopes || scopesApplied) return;
+  void _applyScopes() {
+    if (_ignoreGlobalScopes || _scopesApplied) return;
 
-    globalScopes.forEach((name, scope) {
+    _globalScopes.forEach((name, scope) {
       scope(this as QueryBuilder);
     });
 
-    scopesApplied = true;
+    _scopesApplied = true;
   }
 
   // ---------------------------------------------------------------------------
   // COLUMN RESOLUTION
   // ---------------------------------------------------------------------------
-
-  @protected
-  String resolveColumnNameForWrite(dynamic column) {
+  String _resolveColumnNameForWrite(dynamic column) {
     if (column is WhereCondition) {
       throw ArgumentError(
         'You passed a WhereCondition to a method expecting a Column or String name. '
@@ -165,8 +117,7 @@ abstract class QueryBuilderBase<T extends Model> {
     return column.toString();
   }
 
-  @protected
-  String resolveColumnName(dynamic column) {
+  String _resolveColumnName(dynamic column) {
     if (column is WhereCondition) {
       throw ArgumentError(
         'You passed a WhereCondition to a method expecting a Column or String name. '
@@ -221,23 +172,23 @@ abstract class QueryBuilderBase<T extends Model> {
       instanceFactory: instanceFactory,
     );
 
-    qb.selectColumns = selectColumns;
-    qb.whereClauses.addAll(whereClauses);
-    qb.whereBindings.addAll(whereBindings);
-    qb.joinClauses.addAll(joinClauses);
-    qb.eagerLoads.addAll(eagerLoads);
-    qb.groupByColumns.addAll(groupByColumns);
-    qb.havingClauses.addAll(havingClauses);
-    qb.havingBindings.addAll(havingBindings);
-    qb.unionQueries.addAll(unionQueries);
-    qb.globalScopes.addAll(globalScopes);
-    qb.ignoreGlobalScopes = ignoreGlobalScopes;
-    qb.orderBySql = orderBySql;
-    qb.orderByColumn = orderByColumn;
-    qb.orderByDirection = orderByDirection;
-    qb.queryLimit = queryLimit;
-    qb.queryOffset = queryOffset;
-    qb.isDistinct = isDistinct;
+    qb._selectColumns = _selectColumns;
+    qb._whereClauses.addAll(_whereClauses);
+    qb._whereBindings.addAll(_whereBindings);
+    qb._joinClauses.addAll(_joinClauses);
+    qb._eagerLoads.addAll(_eagerLoads);
+    qb._groupByColumns.addAll(_groupByColumns);
+    qb._havingClauses.addAll(_havingClauses);
+    qb._havingBindings.addAll(_havingBindings);
+    qb._unionQueries.addAll(_unionQueries);
+    qb._globalScopes.addAll(_globalScopes);
+    qb._ignoreGlobalScopes = _ignoreGlobalScopes;
+    qb._orderBySql = _orderBySql;
+    qb._orderByColumn = _orderByColumn;
+    qb._orderByDirection = _orderByDirection;
+    qb._queryLimit = _queryLimit;
+    qb._queryOffset = _queryOffset;
+    qb._isDistinct = _isDistinct;
 
     return qb;
   }
@@ -245,18 +196,16 @@ abstract class QueryBuilderBase<T extends Model> {
   /// Assembles the SQL string.
   ///
   /// Note: bindings remain separate to be passed to the driver's prepared statement.
-  @protected
-  String compileSql() {
-    return grammar.compileSelect(this as QueryBuilder);
+  String _compileSql() {
+    return _grammar.compileSelect(this as QueryBuilder);
   }
 
   /// Recursively collects bindings from this query and all attached unions.
-  @protected
-  List<dynamic> getAllBindings() {
-    final bindings = [...whereBindings, ...havingBindings];
-    for (final union in unionQueries) {
+  List<dynamic> _getAllBindings() {
+    final bindings = [..._whereBindings, ..._havingBindings];
+    for (final union in _unionQueries) {
       final query = union['query'] as QueryBuilder;
-      bindings.addAll(query.getAllBindings());
+      bindings.addAll(query._getAllBindings());
     }
     return bindings;
   }

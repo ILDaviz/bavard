@@ -150,12 +150,15 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
 
     for (final method in element.methods) {
       // `getRelation` itself returns `Relation?`: it is the manual dispatch
-      // hook, not a relation definition.
-      if (method.isStatic || method.name == 'getRelation') continue;
-      if (!relationChecker.isSuperTypeOf(method.returnType)) continue;
-
+      // hook, not a relation definition. Skip private helpers as well.
       final name = method.name;
-      if (name == null) continue;
+      if (method.isStatic ||
+          name == null ||
+          name.startsWith('_') ||
+          name == 'getRelation') {
+        continue;
+      }
+      if (!relationChecker.isSuperTypeOf(method.returnType)) continue;
       assertNoAccessorCollision(name);
 
       if (method.formalParameters.any(
@@ -179,11 +182,14 @@ class FillableGenerator extends GeneratorForAnnotation<Fillable> {
     }
 
     for (final getter in element.getters) {
-      if (getter.isSynthetic || getter.isStatic) continue;
-      if (!relationChecker.isSuperTypeOf(getter.returnType)) continue;
-
       final name = getter.name;
-      if (name == null) continue;
+      if (getter.isSynthetic ||
+          getter.isStatic ||
+          name == null ||
+          name.startsWith('_')) {
+        continue;
+      }
+      if (!relationChecker.isSuperTypeOf(getter.returnType)) continue;
       assertNoAccessorCollision(name);
 
       members.add(

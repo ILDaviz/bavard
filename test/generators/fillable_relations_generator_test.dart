@@ -32,6 +32,10 @@ class User extends Model with \$UserFillable {
   MorphTo<Model> commentable() =>
       morphToTyped('commentable', {'posts': Post.new});
 
+  // Private helpers returning Relation must not be dispatched.
+  HasMany<Post> _privatePosts() => hasMany(Post.new);
+  BelongsTo<Post> get _privateFavorite => belongsTo(Post.new);
+
   @override
   Relation? getRelation(String name) {
     return super.getRelation(name);
@@ -109,6 +113,69 @@ class Post extends Model {
 }
 ''';
 
+const _sourceWithMixins = '''
+import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
+
+part 'source.fillable.g.dart';
+
+@fillable
+class Article extends Model with HasTimestamps, HasSoftDeletes, \$ArticleFillable {
+  static const schema = (
+    id: IdColumn(),
+    title: TextColumn('title'),
+    createdAt: CreatedAtColumn(),
+    updatedAt: UpdatedAtColumn(),
+    deletedAt: DeletedAtColumn(),
+    flags: BoolColumn('flags'),
+    publishedAt: DateTimeColumn('published_at'),
+    payload: JsonColumn('payload'),
+    rating: DoubleColumn('rating'),
+    views: IntColumn('views'),
+  );
+
+  Article([super.attributes]);
+
+  @override
+  String get table => 'articles';
+
+  @override
+  Article fromMap(Map<String, dynamic> map) => Article(map);
+}
+''';
+
+const _sourceWithCollision = '''
+import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
+
+part 'source.fillable.g.dart';
+
+@fillable
+class Item extends Model with \$ItemFillable {
+  static const schema = (
+    id: IdColumn(),
+    parent: TextColumn('parent'),
+  );
+
+  Item([super.attributes]);
+
+  @override
+  String get table => 'items';
+
+  @override
+  Item fromMap(Map<String, dynamic> map) => Item(map);
+
+  BelongsTo<Item> parent() => belongsTo(Item.new);
+}
+''';
+
+const _sourceNonClass = '''
+import 'package:bavard/bavard.dart';
+
+@fillable
+void notAClass() {}
+''';
+
 void main() {
   final outputAsset = AssetId.parse('pkg|lib/source.fillable.g.part');
 
@@ -147,6 +214,8 @@ void main() {
       expect(output, contains("case 'commentable':"));
       expect(output, contains('return commentable();'));
       expect(output, contains('return super.getRelation(name);'));
+      expect(output, isNot(contains('_privatePosts')));
+      expect(output, isNot(contains('_privateFavorite')));
     });
 
     test('does not emit getRelation when the model has no relations', () async {
@@ -171,5 +240,39 @@ void main() {
         );
       },
     );
+
+    test(
+      'skips standard timestamp/soft-delete accessors when mixins are present',
+      () async {
+        final result = await build(_sourceWithMixins);
+
+        expect(result.succeeded, isTrue);
+        final output = await readOutput(result);
+        expect(output, contains('String get title'));
+        expect(output, isNot(contains('DateTime? get createdAt')));
+        expect(output, isNot(contains('DateTime? get updatedAt')));
+        expect(output, isNot(contains('DateTime? get deletedAt')));
+      },
+    );
+
+    test('fails when a relation collides with a schema accessor', () async {
+      final result = await build(_sourceWithCollision);
+
+      expect(result.succeeded, isFalse);
+      expect(
+        result.errors.join('\n'),
+        contains('collides with a schema column accessor'),
+      );
+    });
+
+    test('fails when @fillable is applied to a non-class', () async {
+      final result = await build(_sourceNonClass);
+
+      expect(result.succeeded, isFalse);
+      expect(
+        result.errors.join('\n'),
+        contains('@fillable works only on classes.'),
+      );
+    });
   });
 }

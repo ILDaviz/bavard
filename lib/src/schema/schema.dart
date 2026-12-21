@@ -109,6 +109,9 @@ class Schema {
   /// This is a safer version of [drop] that prevents errors if the table
   /// was already removed or never created in the first place.
   Future<void> dropIfExists(String table) async {
-    await _adapter.execute(table, 'DROP TABLE IF EXISTS $table');
+    await _adapter.execute(
+      table,
+      'DROP TABLE IF EXISTS ${_adapter.grammar.wrap(table)}',
+    );
   }
 }

@@ -1,14 +1,10 @@
-import '../database_manager.dart';
-import '../exceptions.dart';
-import '../grammar.dart';
-import '../model.dart';
-import 'base.dart';
+part of '../query_builder.dart';
 
 /// Aggregate helpers (COUNT, SUM, AVG, MIN, MAX) and existence checks.
-mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
+mixin _AggregateQueries<T extends Model> on _QueryBuilderBase<T> {
   /// Checks existence by fetching a single record (Limit 1 optimization).
   Future<bool> exists() async {
-    final clone = cast<T>(creator, instanceFactory: instanceFactory);
+    final clone = cast<T>(creator, instanceFactory: _instanceFactory);
     clone.limit(1);
     final results = await clone.get();
     return results.isNotEmpty;
@@ -21,14 +17,14 @@ mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
   Future<int?> count([dynamic column = '*']) async {
     final targetColumn = column == '*'
         ? '*'
-        : grammar.wrap(resolveColumnName(column));
+        : _grammar.wrap(_resolveColumnName(column));
 
-    if (groupByColumns.isNotEmpty ||
-        havingClauses.isNotEmpty ||
-        unionQueries.isNotEmpty) {
+    if (_groupByColumns.isNotEmpty ||
+        _havingClauses.isNotEmpty ||
+        _unionQueries.isNotEmpty) {
       final dbManager = DatabaseManager();
-      final subQuery = compileSql();
-      final bindings = grammar.prepareBindings(getAllBindings());
+      final subQuery = _compileSql();
+      final bindings = _grammar.prepareBindings(_getAllBindings());
       final wrapperSql =
           'SELECT COUNT(*) as aggregate FROM ($subQuery) as temp_table';
       try {
@@ -53,13 +49,13 @@ mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
 
   Future<num> sum(dynamic column) async {
     _guardAgainstGrouping('sum');
-    final targetColumn = grammar.wrap(resolveColumnName(column));
+    final targetColumn = _grammar.wrap(_resolveColumnName(column));
     return await _scalar<num>('SUM($targetColumn)') ?? 0;
   }
 
   Future<double?> avg(dynamic column) async {
     _guardAgainstGrouping('avg');
-    final targetColumn = grammar.wrap(resolveColumnName(column));
+    final targetColumn = _grammar.wrap(_resolveColumnName(column));
     final result = await _scalar('AVG($targetColumn)');
     if (result == null) return null;
     if (result is num) return result.toDouble();
@@ -69,20 +65,20 @@ mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
 
   Future<dynamic> max(dynamic column) async {
     _guardAgainstGrouping('max');
-    final targetColumn = grammar.wrap(resolveColumnName(column));
+    final targetColumn = _grammar.wrap(_resolveColumnName(column));
     return await _scalar('MAX($targetColumn)');
   }
 
   Future<dynamic> min(dynamic column) async {
     _guardAgainstGrouping('min');
-    final targetColumn = grammar.wrap(resolveColumnName(column));
+    final targetColumn = _grammar.wrap(_resolveColumnName(column));
     return await _scalar('MIN($targetColumn)');
   }
 
   void _guardAgainstGrouping(String method) {
-    if (groupByColumns.isNotEmpty || havingClauses.isNotEmpty) {
+    if (_groupByColumns.isNotEmpty || _havingClauses.isNotEmpty) {
       throw QueryException(
-        sql: compileSql(),
+        sql: _compileSql(),
         bindings: [],
         message:
             'Cannot use $method() with groupBy() or having(). '
@@ -96,12 +92,12 @@ mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
   ///
   /// Modifies the SELECT clause to return a single scalar value.
   Future<R?> _scalar<R>(String expression) async {
-    applyScopes();
+    _applyScopes();
     final dbManager = DatabaseManager();
 
-    if (unionQueries.isNotEmpty) {
-      final subQuery = compileSql();
-      final bindings = grammar.prepareBindings(getAllBindings());
+    if (_unionQueries.isNotEmpty) {
+      final subQuery = _compileSql();
+      final bindings = _grammar.prepareBindings(_getAllBindings());
       final wrapperSql =
           'SELECT $expression as aggregate FROM ($subQuery) as temp_table';
 
@@ -124,13 +120,13 @@ mixin AggregateQueries<T extends Model> on QueryBuilderBase<T> {
       }
     }
 
-    final originalColumns = selectColumns;
-    selectColumns = [RawExpression('$expression as aggregate')];
+    final originalColumns = _selectColumns;
+    _selectColumns = [RawExpression('$expression as aggregate')];
 
-    final sql = compileSql();
-    selectColumns = originalColumns;
+    final sql = _compileSql();
+    _selectColumns = originalColumns;
 
-    final allBindings = grammar.prepareBindings(getAllBindings());
+    final allBindings = _grammar.prepareBindings(_getAllBindings());
 
     try {
       final row = await dbManager.get(sql, allBindings);

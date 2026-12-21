@@ -139,7 +139,7 @@ You can also pass `Column` objects directly to methods like `whereNull`, `whereI
 To join clauses with an `OR` operator, use `orWhere`:
 
 ```dart
-.where('votes', '>', 100)
+.where('votes', 100, '>')
 .orWhere('name', 'Mario')
 ```
 
@@ -149,7 +149,8 @@ To join clauses with an `OR` operator, use `orWhere`:
 .whereIn('id', [1, 2, 3])
 .whereIn(User.schema.roleId, [1, 2]) // Type-safe column
 .orWhereIn('id', [10, 11])
-.whereNotIn('id', [4, 5, 6])
+.where('id', [4, 5, 6], 'NOT IN')
+.where(User.schema.id.notInList([4, 5, 6])) // Type-safe column
 ```
 
 ### Where Between / Where Not Between
@@ -179,7 +180,7 @@ The `whereColumn` method allows you to compare two columns in your query.
 .whereColumn('first_name', 'last_name')
 
 // Comparison with operator
-.whereColumn('updated_at', '>', 'created_at')
+.whereColumn('updated_at', 'created_at', '>')
 
 // Multiple conditions using an array
 .whereColumn([
@@ -324,7 +325,7 @@ await User().query()
 The `delete` method removes records from the database.
 
 ```dart
-await User().query().where('votes', '<', 100).delete();
+await User().query().where('votes', 100, '<').delete();
 ```
 
 ## Existence Checking

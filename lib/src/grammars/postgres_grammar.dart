@@ -15,8 +15,7 @@ class PostgresGrammar extends Grammar {
     final columns = values.first.keys.toList()..sort();
 
     final columnsSql = wrapArray(columns).join(', ');
-    final rowPlaceholders =
-        '(${List.filled(columns.length, '?').join(', ')})';
+    final rowPlaceholders = '(${List.filled(columns.length, '?').join(', ')})';
     final valuesSql = List.filled(values.length, rowPlaceholders).join(', ');
 
     return 'INSERT INTO ${wrap(query.table)} ($columnsSql) VALUES $valuesSql';
@@ -79,7 +78,9 @@ class PostgresGrammar extends Grammar {
     }
 
     if (col.type == 'enum' && col.allowedValues != null) {
-      final values = col.allowedValues!.map((v) => "'$v'").join(', ');
+      final values = col.allowedValues!
+          .map((v) => "'${v.replaceAll("'", "''")}'")
+          .join(', ');
       def += ' CHECK (${wrap(col.name)} IN ($values))';
     }
 
@@ -308,8 +309,11 @@ class PostgresGrammar extends Grammar {
     if (value.contains('.')) {
       return value.split('.').map((segment) => wrap(segment)).join('.');
     }
-    if (value.startsWith('"') && value.endsWith('"')) return value;
-    return '"$value"';
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+      final inner = value.substring(1, value.length - 1).replaceAll('"', '""');
+      return '"$inner"';
+    }
+    return '"${value.replaceAll('"', '""')}"';
   }
 
   @override

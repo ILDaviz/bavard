@@ -84,21 +84,20 @@ class Migrator {
     for (final row in lastBatch) {
       final name = row['migration_name'] as String;
 
+      final MigrationRegistryEntry entry;
       try {
-        final entry = migrations.firstWhere((m) => m.name == name);
-        print('Rolling back: $name');
-        await entry.instance.down(_schema);
-        await _repo.delete(name);
-        print('Rolled back:  $name');
-      } catch (e) {
-        if (e is StateError) {
-          print(
-            'Migration $name found in DB but file missing locally. Skipping rollback logic for it, but removing from DB? No, unsafe.',
-          );
-          throw Exception('Migration $name not found locally.');
-        }
-        rethrow;
+        entry = migrations.firstWhere((m) => m.name == name);
+      } on StateError {
+        print(
+          'Migration $name found in DB but file missing locally. Skipping rollback logic for it, but removing from DB? No, unsafe.',
+        );
+        throw Exception('Migration $name not found locally.');
       }
+
+      print('Rolling back: $name');
+      await entry.instance.down(_schema);
+      await _repo.delete(name);
+      print('Rolled back:  $name');
     }
   }
 }

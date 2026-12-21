@@ -1,6 +1,5 @@
 import 'package:bavard/bavard.dart';
 import 'package:bavard/schema.dart';
-import 'package:bavard/src/generators/annotations.dart';
 
 part 'models.g.dart';
 

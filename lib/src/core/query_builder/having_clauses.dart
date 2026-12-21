@@ -1,11 +1,7 @@
-import '../exceptions.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
-import 'identifiers.dart';
+part of '../query_builder.dart';
 
 /// GROUP BY and HAVING clause construction for aggregate queries.
-mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
+mixin _HavingClauses<T extends Model> on _QueryBuilderBase<T> {
   /// Groups results by one or more columns.
   ///
   /// Essential for aggregate queries (COUNT, SUM, AVG) that need to partition
@@ -20,9 +16,9 @@ mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
   /// ```
   QueryBuilder<T> groupBy(List<dynamic> columns) {
     for (final column in columns) {
-      final targetColumn = resolveColumnName(column);
-      assertIdentifier(targetColumn, dotted: true, what: 'groupBy column');
-      groupByColumns.add(targetColumn);
+      final targetColumn = _resolveColumnName(column);
+      _assertIdentifier(targetColumn, dotted: true, what: 'groupBy column');
+      _groupByColumns.add(targetColumn);
     }
     return this as QueryBuilder<T>;
   }
@@ -51,20 +47,18 @@ mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
     String operator = '=',
     String boolean = 'AND',
   }) {
-    final op = normalizeOperator(operator);
-    if (!allowedHavingOps.contains(op)) {
+    final op = _normalizeOperator(operator);
+    if (!_allowedHavingOps.contains(op)) {
       throw InvalidQueryException('Invalid operator for having: $operator');
     }
 
-    final targetColumn = resolveColumnName(column);
-    final sqlCol = targetColumn.contains('(')
-        ? targetColumn
-        : grammar.wrap(targetColumn);
-    havingClauses.add({
+    final targetColumn = _resolveColumnName(column);
+    final sqlCol = _compileHavingColumn(targetColumn);
+    _havingClauses.add({
       'type': boolean,
-      'sql': '$sqlCol $op ${grammar.parameter(value)}',
+      'sql': '$sqlCol $op ${_grammar.parameter(value)}',
     });
-    havingBindings.add(value);
+    _havingBindings.add(value);
     return this as QueryBuilder<T>;
   }
 
@@ -94,8 +88,8 @@ mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
     List<dynamic> bindings = const [],
     String boolean = 'AND',
   }) {
-    havingClauses.add({'type': boolean, 'sql': sql});
-    havingBindings.addAll(bindings);
+    _havingClauses.add({'type': boolean, 'sql': sql});
+    _havingBindings.addAll(bindings);
     return this as QueryBuilder<T>;
   }
 
@@ -106,23 +100,19 @@ mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
 
   /// Adds a HAVING clause that checks for NULL.
   QueryBuilder<T> havingNull(dynamic column, {String boolean = 'AND'}) {
-    final targetColumn = resolveColumnName(column);
-    final sqlCol = targetColumn.contains('(')
-        ? targetColumn
-        : grammar.wrap(targetColumn);
+    final targetColumn = _resolveColumnName(column);
+    final sqlCol = _compileHavingColumn(targetColumn);
 
-    havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NULL'});
+    _havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NULL'});
     return this as QueryBuilder<T>;
   }
 
   /// Adds a HAVING clause that checks for NOT NULL.
   QueryBuilder<T> havingNotNull(dynamic column, {String boolean = 'AND'}) {
-    final targetColumn = resolveColumnName(column);
-    final sqlCol = targetColumn.contains('(')
-        ? targetColumn
-        : grammar.wrap(targetColumn);
+    final targetColumn = _resolveColumnName(column);
+    final sqlCol = _compileHavingColumn(targetColumn);
 
-    havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NOT NULL'});
+    _havingClauses.add({'type': boolean, 'sql': '$sqlCol IS NOT NULL'});
     return this as QueryBuilder<T>;
   }
 
@@ -135,16 +125,20 @@ mixin HavingClauses<T extends Model> on QueryBuilderBase<T> {
     dynamic max, {
     String boolean = 'AND',
   }) {
-    final targetColumn = resolveColumnName(column);
-    final sqlCol = targetColumn.contains('(')
-        ? targetColumn
-        : grammar.wrap(targetColumn);
-    havingClauses.add({
+    final targetColumn = _resolveColumnName(column);
+    final sqlCol = _compileHavingColumn(targetColumn);
+    _havingClauses.add({
       'type': boolean,
       'sql':
-          '$sqlCol BETWEEN ${grammar.parameter(min)} AND ${grammar.parameter(max)}',
+          '$sqlCol BETWEEN ${_grammar.parameter(min)} AND ${_grammar.parameter(max)}',
     });
-    havingBindings.addAll([min, max]);
+    _havingBindings.addAll([min, max]);
     return this as QueryBuilder<T>;
+  }
+
+  String _compileHavingColumn(String targetColumn) {
+    if (targetColumn.contains('(')) return targetColumn;
+    _assertIdentifier(targetColumn, dotted: true, what: 'having column');
+    return _grammar.wrap(targetColumn);
   }
 }

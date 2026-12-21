@@ -5,16 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.1.0] - 2026-12-21
 
 ### Added
 
+- Eloquent-style fluent query builder with SQLite, PostgreSQL and PowerSync
+  support, relationships (including polymorphic), soft deletes, timestamps,
+  casts, global scopes, reactive `watch()` streams and runtime migrations.
 - **Generated `getRelation` dispatch**: models annotated with `@fillable` now get a
-  `getRelation` override generated from the signature of every method or getter
-  returning a `Relation` subtype. Eager loading works without manual registration;
-  the runtime-first manual override remains fully supported (and takes precedence).
-  Relation members with required parameters fail code generation with an explicit
-  error instead of silently breaking dispatch.
+  `getRelation` override generated from the signature of every public method or
+  getter returning a `Relation` subtype. Eager loading works without manual
+  registration; the runtime-first manual override remains fully supported (and
+  takes precedence). Relation members with required parameters fail code
+  generation with an explicit error instead of silently breaking dispatch.
 - `cursor()` now uses **keyset pagination** instead of offset pagination: after the
   first batch it resumes via a `(key > last) OR (key = last AND id > lastId)`
   predicate, with the primary key always appended as an ordering tiebreaker.
@@ -30,14 +33,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   validation: `IN`/`NOT IN` require a `List`, `BETWEEN` requires a `[min, max]`
   list, and passing a `List` to a scalar operator throws. `IS` and `IS NOT`
   operators with a `null` value are normalized to `whereNull`/`whereNotNull`.
-- **QueryBuilder restructured into composable mixins**: the monolithic query
-  builder is now split into `WhereClauses`, `JoinClauses`, `HavingClauses`,
-  `SelectClauses`, `AggregateQueries`, `ExecutesQueries`, `StreamsResults`,
-  `DumpsQuery`, `Identifiers` and `UnionClauses` on top of `QueryBuilderBase`.
-  No public API changes.
+- **QueryBuilder restructured into private part mixins**: the monolithic query
+  builder is now split into thematic library-private mixins under
+  `src/core/query_builder/` (`part`/`part of`), keeping internal clause buffers
+  and helpers out of the public API. No public API changes.
+- Minimal standalone `example/main.dart` included in the published package
+  (Docker/integration suites remain excluded via `.pubignore`).
 
 ### Changed
 
+- Consolidated the former multi-package repository into a **single package**:
+  the repository root is now `package:bavard` (core, schema, migrations,
+  relations and code generators together).
+- Documentation site (VitePress) moved under `utility/documentation`, excluded
+  from the published package via `.pubignore`.
+- Removed `build_runner` and `meta` from runtime `dependencies` (`build_runner`
+  is only needed as a dev dependency in consumer projects that use code
+  generation; `meta` was only used for `@protected` on internal QueryBuilder
+  helpers).
+- `make release v=X.Y.Z` now skips the version-bump commit if `pubspec.yaml` is
+  already at `X.Y.Z`.
 - `whereColumn` validates operators against a dedicated whitelist
   (`=`, `!=`, `<>`, `>`, `<`, `>=`, `<=`): compound operators such as `IN` or
   `BETWEEN` now throw an `InvalidQueryException` instead of being accepted.
@@ -50,22 +65,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `BelongsToMany.match` no longer duplicates related models when a typed pivot is
   configured via `.using(...)`: each matched model is added exactly once to the
   relation result.
-
-## [0.1.0]
-
-### Changed
-
-- Consolidated the former multi-package repository into a **single package**:
-  the repository root is now `package:bavard` (core, schema, migrations,
-  relations and code generators together).
-- Documentation site (VitePress) moved under `utility/documentation`, excluded
-  from the published package via `.pubignore`.
-
-### Added
-
-- Eloquent-style fluent query builder with SQLite, PostgreSQL and PowerSync
-  support, relationships (including polymorphic), soft deletes, timestamps,
-  casts, global scopes, reactive `watch()` streams and runtime migrations.
+- `cursor()` now extracts the unqualified attribute name from `orderByColumn`
+  when sorting by a `Column` object or qualified `table.column` identifier, and
+  qualifies the primary key tiebreaker when joins are present.
+- `where(..., [], 'NOT IN')` and `column.notInList([])` now generate `1 = 1`
+  instead of `1 = 0`.
+- `@fillable` relation discovery skips private methods and getters.
+- Fixed VitePress `config.mts` path to root `pubspec.yaml` after moving docs
+  under `utility/documentation`, and untracked stale `.vitepress/cache` files.
+- `select()` followed by `selectRaw()` no longer throws a `TypeError` when
+  appending a `RawExpression` to the selection list.
+- `Migrator.runDown` no longer masks `StateError` thrown by a migration's
+  `down()` as "migration not found locally".
+- Fixed CI `coverage:format_coverage` flag (`--lcov-out` -> `--lcov --in=coverage --out=coverage/lcov.info --check-ignore`).
+- Excluded `coverage/` from `.pubignore` so test coverage artifacts are not
+  published to pub.dev.
+- Hardened SQL identifier and DDL literal handling: `update()` and non-function
+  `having*()` column names are validated with identifier checks, `wrap()`
+  escapes embedded double quotes, `Schema.dropIfExists` quotes the table name,
+  and `enumCol` / SQLite `defaultTo` / `JsonPathColumn` escape single quotes.
 
 ## [0.0.28] - 2026-02-12
 

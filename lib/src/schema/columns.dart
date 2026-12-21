@@ -165,7 +165,10 @@ class JsonPathColumn<T> extends Column<T> {
 
   /// Generates the SQL expression to extract the value at [path].
   @override
-  String toString() => "json_extract($rootColumn, '\$.$path')";
+  String toString() {
+    final escapedPath = path.replaceAll("'", "''");
+    return "json_extract($rootColumn, '\$.$escapedPath')";
+  }
 
   WhereCondition greaterThan(num value) =>
       WhereCondition(toString(), '>', value, sourceColumn: this);

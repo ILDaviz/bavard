@@ -384,6 +384,61 @@ void main() {
     expect(dbSpy.lastSql, contains('ORDER BY "created_at" DESC, "id" ASC'));
   });
 
+  test(
+    'It streams via cursor() with a Column sort key and unqualified attributes',
+    () async {
+      dbSpy.setMockData({
+        r'("users"."created_at" > ?': [
+          {'id': 3, 'name': 'User 3', 'created_at': '2026-01-03'},
+        ],
+        'ORDER BY "users"."created_at" ASC': [
+          {'id': 1, 'name': 'User 1', 'created_at': '2026-01-01'},
+          {'id': 2, 'name': 'User 2', 'created_at': '2026-01-02'},
+        ],
+      });
+
+      final stream = TestUser()
+          .query()
+          .orderBy(const DateTimeColumn('created_at'))
+          .cursor(batchSize: 2);
+      final results = await stream.toList();
+
+      expect(results.length, 3);
+      expect(dbSpy.lastArgs, ['2026-01-02', '2026-01-02', 2]);
+      expect(
+        dbSpy.lastSql,
+        contains(
+          r'("users"."created_at" > ? OR ("users"."created_at" = ? AND "id" > ?))',
+        ),
+      );
+    },
+  );
+
+  test(
+    'It qualifies the pk tiebreaker in cursor() when joins are present',
+    () async {
+      dbSpy.setMockData({
+        r'("users"."id" > ?)': [
+          {'id': 3, 'name': 'User 3'},
+        ],
+        'JOIN "posts"': [
+          {'id': 1, 'name': 'User 1'},
+          {'id': 2, 'name': 'User 2'},
+        ],
+      });
+
+      final stream = TestUser()
+          .query()
+          .join('posts', 'users.id', '=', 'posts.user_id')
+          .cursor(batchSize: 2);
+      final results = await stream.toList();
+
+      expect(results.length, 3);
+      expect(dbSpy.history[0], contains('ORDER BY "users"."id" ASC'));
+      expect(dbSpy.lastSql, contains(r'("users"."id" > ?)'));
+    },
+  );
+
   test('It streams via cursor() honoring an initial offset once', () async {
     dbSpy.setMockData({
       r'("id" > ?)': [
@@ -481,53 +536,67 @@ void main() {
     expect(dbSpy.lastSql, endsWith(') as temp_table'));
   });
 
-  group('Compound operators through where() (regression: operator whitelist)', () {
-    test('It compiles IN with a List value', () async {
-      await TestUser().query().where('role', ['admin', 'editor'], 'IN').get();
+  group(
+    'Compound operators through where() (regression: operator whitelist)',
+    () {
+      test('It compiles IN with a List value', () async {
+        await TestUser().query().where('role', ['admin', 'editor'], 'IN').get();
 
-      expect(dbSpy.lastSql, contains('WHERE "role" IN (?, ?)'));
-      expect(dbSpy.lastArgs, ['admin', 'editor']);
-    });
+        expect(dbSpy.lastSql, contains('WHERE "role" IN (?, ?)'));
+        expect(dbSpy.lastArgs, ['admin', 'editor']);
+      });
 
-    test('It compiles NOT IN with a List value', () async {
-      await TestUser().query().where('role', ['guest'], 'NOT IN').get();
+      test('It compiles NOT IN with a List value', () async {
+        await TestUser().query().where('role', ['guest'], 'NOT IN').get();
 
-      expect(dbSpy.lastSql, contains('WHERE "role" NOT IN (?)'));
-      expect(dbSpy.lastArgs, ['guest']);
-    });
+        expect(dbSpy.lastSql, contains('WHERE "role" NOT IN (?)'));
+        expect(dbSpy.lastArgs, ['guest']);
+      });
 
-    test('It compiles BETWEEN with a [min, max] list', () async {
-      await TestUser().query().where('age', [18, 30], 'BETWEEN').get();
+      test('It short-circuits empty IN to 1 = 0 and NOT IN to 1 = 1', () async {
+        await TestUser().query().where('role', [], 'IN').get();
+        expect(dbSpy.lastSql, contains('WHERE 1 = 0'));
 
-      expect(dbSpy.lastSql, contains('WHERE "age" BETWEEN ? AND ?'));
-      expect(dbSpy.lastArgs, [18, 30]);
-    });
+        await TestUser().query().where('role', [], 'NOT IN').get();
+        expect(dbSpy.lastSql, contains('WHERE 1 = 1'));
+      });
 
-    test('It rejects a non-List value for IN', () {
-      expect(
-        () => TestUser().query().where('role', 'admin', 'IN'),
-        throwsArgumentError,
-      );
-    });
+      test('It compiles BETWEEN with a [min, max] list', () async {
+        await TestUser().query().where('age', [18, 30], 'BETWEEN').get();
 
-    test('It rejects a List of the wrong length for BETWEEN', () {
-      expect(
-        () => TestUser().query().where('age', [1, 2, 3], 'BETWEEN'),
-        throwsArgumentError,
-      );
-    });
+        expect(dbSpy.lastSql, contains('WHERE "age" BETWEEN ? AND ?'));
+        expect(dbSpy.lastArgs, [18, 30]);
+      });
 
-    test('It rejects a List value for scalar operators', () {
-      expect(
-        () => TestUser().query().where('age', [1, 2], '='),
-        throwsArgumentError,
-      );
-    });
-  });
+      test('It rejects a non-List value for IN', () {
+        expect(
+          () => TestUser().query().where('role', 'admin', 'IN'),
+          throwsArgumentError,
+        );
+      });
+
+      test('It rejects a List of the wrong length for BETWEEN', () {
+        expect(
+          () => TestUser().query().where('age', [1, 2, 3], 'BETWEEN'),
+          throwsArgumentError,
+        );
+      });
+
+      test('It rejects a List value for scalar operators', () {
+        expect(
+          () => TestUser().query().where('age', [1, 2], '='),
+          throwsArgumentError,
+        );
+      });
+    },
+  );
 
   group('Typed schema conditions through where() (regression)', () {
     test('It compiles column.inList / notInList conditions', () async {
-      await TestUser().query().where(TextColumn('role').inList(['admin'])).get();
+      await TestUser()
+          .query()
+          .where(TextColumn('role').inList(['admin']))
+          .get();
 
       expect(dbSpy.lastSql, contains('WHERE "role" IN (?)'));
       expect(dbSpy.lastArgs, ['admin']);
@@ -539,6 +608,10 @@ void main() {
 
       expect(dbSpy.lastSql, contains('WHERE "role" NOT IN (?)'));
       expect(dbSpy.lastArgs, ['guest']);
+
+      await TestUser().query().where(TextColumn('role').notInList([])).get();
+
+      expect(dbSpy.lastSql, contains('WHERE 1 = 1'));
     });
 
     test('It compiles column.between conditions', () async {
@@ -553,7 +626,10 @@ void main() {
 
       expect(dbSpy.lastSql, contains('WHERE "deleted_at" IS NULL'));
 
-      await TestUser().query().where(TextColumn('deleted_at').isNotNull()).get();
+      await TestUser()
+          .query()
+          .where(TextColumn('deleted_at').isNotNull())
+          .get();
 
       expect(dbSpy.lastSql, contains('WHERE "deleted_at" IS NOT NULL'));
     });

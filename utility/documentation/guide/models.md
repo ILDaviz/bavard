@@ -146,6 +146,7 @@ Here is a complete, ready-to-use template combining schema, typed accessors, cas
 
 ```dart
 import 'package:bavard/bavard.dart';
+import 'package:bavard/schema.dart';
 import 'post.dart';
 
 class User extends Model {

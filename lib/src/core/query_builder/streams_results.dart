@@ -1,13 +1,8 @@
-import 'dart:async';
-
-import '../database_manager.dart';
-import '../model.dart';
-import '../query_builder.dart';
-import 'base.dart';
+part of '../query_builder.dart';
 
 /// Reactive and lazy result streaming (`watch` and `cursor`).
-mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
-  /// Satisfied by [ExecutesQueries] once the mixins are composed into
+mixin _StreamsResults<T extends Model> on _QueryBuilderBase<T> {
+  /// Satisfied by query execution once the mixins are composed into
   /// [QueryBuilder]; declared abstract so this mixin can re-run the query.
   Future<List<T>> get();
 
@@ -15,7 +10,7 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
   ///
   /// Essential for Flutter reactive UIs (StreamBuilder).
   Stream<List<T>> watch() {
-    applyScopes();
+    _applyScopes();
     final manager = DatabaseManager();
     final controller = StreamController<List<T>>();
 
@@ -59,7 +54,7 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
   /// and the primary key is appended as a tiebreaker; without an explicit
   /// `orderBy`, results stream in ascending primary key order.
   ///
-  /// An [QueryBuilderBase.queryOffset] set on the query is honored for the first
+  /// An `offset` set on the query is honored for the first
   /// batch only, after which iteration continues by keyset.
   ///
   /// Note: when an explicit `orderBy` targets a nullable column, rows holding
@@ -74,14 +69,18 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
   /// ```
   Stream<T> cursor({int batchSize = 100}) async* {
     final primaryKey = creator(const {}).primaryKey;
-    final pkWrapped = grammar.wrap(primaryKey);
+    final pkColumn = _joinClauses.isNotEmpty && !primaryKey.contains('.')
+        ? '$table.$primaryKey'
+        : primaryKey;
+    final pkWrapped = _grammar.wrap(pkColumn);
 
     // Deterministic ordering: the user's sort column plus the primary key as
     // a tiebreaker (always ascending) to guarantee a total, stable order.
-    final sortColumn = orderByColumn;
-    final isDesc = orderByDirection == 'DESC';
+    final sortColumn = _orderByColumn;
+    final sortAttribute = sortColumn?.split('.').last;
+    final isDesc = _orderByDirection == 'DESC';
     final orderSql = sortColumn != null
-        ? '$orderBySql, $pkWrapped ASC'
+        ? '$_orderBySql, $pkWrapped ASC'
         : '$pkWrapped ASC';
 
     // Composite cursor position: [sortColumnValue?, primaryKeyValue].
@@ -90,8 +89,8 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
 
     while (true) {
       // Create a fresh clone for each batch to ensure isolation.
-      final batchQuery = cast<T>(creator, instanceFactory: instanceFactory);
-      batchQuery.orderBySql = orderSql;
+      final batchQuery = cast<T>(creator, instanceFactory: _instanceFactory);
+      batchQuery._orderBySql = orderSql;
       batchQuery.limit(batchSize);
 
       if (isFirstBatch) {
@@ -100,13 +99,13 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
       } else {
         // Keyset position replaces the offset: keeping it would re-skip rows
         // on every batch (and can loop forever on stable result sets).
-        batchQuery.queryOffset = null;
+        batchQuery._queryOffset = null;
 
         if (cursorPosition != null) {
           _applyKeysetPredicate(
             batchQuery,
             sortColumn: sortColumn,
-            primaryKey: primaryKey,
+            primaryKey: pkColumn,
             isDesc: isDesc,
             position: cursorPosition,
           );
@@ -129,7 +128,7 @@ mixin StreamsResults<T extends Model> on QueryBuilderBase<T> {
 
       final last = batch.last;
       cursorPosition = [
-        if (sortColumn != null) last.attributes[sortColumn],
+        if (sortAttribute != null) last.attributes[sortAttribute],
         last.attributes[primaryKey],
       ];
     }
